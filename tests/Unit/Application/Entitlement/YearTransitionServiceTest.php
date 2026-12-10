@@ -117,7 +117,8 @@ final class YearTransitionServiceTest extends TestCase
         );
 
         $this->repository->method('findBy')->willReturn([$regular]);
-        $this->repository->method('findOneByEmployeeYearAndType')
+        $this->repository->expects(self::once())
+            ->method('findOneByEmployeeYearAndType')
             ->with($jane, 2027, LeaveEntitlementType::Carryover)
             ->willReturn($existingCarryover);
 

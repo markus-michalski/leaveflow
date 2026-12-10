@@ -19,13 +19,30 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\KernelEvents;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+use Symfony\Component\Security\Core\Exception\AuthenticationException;
+use Symfony\Component\Security\Core\User\UserInterface;
 
 /**
  * Converts exceptions on /api/* routes to JSON responses.
  * Without this, Symfony returns HTML error pages to API clients.
+ *
+ * Runs at priority 10, ahead of the firewall's own exception listener
+ * (priority 1), so it owns the API error rendering. That means it must also
+ * translate the security exceptions the firewall would otherwise have turned
+ * into a challenge: an unauthenticated request gets 401 with a Bearer
+ * challenge (not 500), and a forbidden authenticated request gets 403.
  */
 final class ApiExceptionSubscriber implements EventSubscriberInterface
 {
+    private const string CHALLENGE = 'Bearer realm="LeaveFlow API"';
+
+    public function __construct(
+        private readonly TokenStorageInterface $tokenStorage,
+    ) {
+    }
+
     public static function getSubscribedEvents(): array
     {
         return [KernelEvents::EXCEPTION => ['onKernelException', 10]];
@@ -39,16 +56,47 @@ final class ApiExceptionSubscriber implements EventSubscriberInterface
             return;
         }
 
-        $exception = $event->getThrowable();
-        $statusCode = Response::HTTP_INTERNAL_SERVER_ERROR;
+        $event->setResponse($this->buildResponse($event->getThrowable()));
+    }
 
-        if ($exception instanceof HttpExceptionInterface) {
-            $statusCode = $exception->getStatusCode();
+    private function buildResponse(\Throwable $exception): JsonResponse
+    {
+        // A failed authentication (e.g. bad token scheme) is always a 401.
+        if ($exception instanceof AuthenticationException) {
+            return $this->unauthorized($exception->getMessageKey());
         }
 
-        $event->setResponse(new JsonResponse(
-            ['error' => true, 'message' => $exception->getMessage()],
-            $statusCode,
-        ));
+        // Access denied: 401 when nobody is authenticated (the firewall would
+        // have issued a challenge), 403 when an authenticated client simply
+        // lacks the required role.
+        if ($exception instanceof AccessDeniedException) {
+            return $this->isAuthenticated()
+                ? $this->json(Response::HTTP_FORBIDDEN, $exception->getMessage())
+                : $this->unauthorized('Authentication required.');
+        }
+
+        $statusCode = $exception instanceof HttpExceptionInterface
+            ? $exception->getStatusCode()
+            : Response::HTTP_INTERNAL_SERVER_ERROR;
+
+        return $this->json($statusCode, $exception->getMessage());
+    }
+
+    private function isAuthenticated(): bool
+    {
+        return $this->tokenStorage->getToken()?->getUser() instanceof UserInterface;
+    }
+
+    private function unauthorized(string $message): JsonResponse
+    {
+        return $this->json(Response::HTTP_UNAUTHORIZED, $message, ['WWW-Authenticate' => self::CHALLENGE]);
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    private function json(int $statusCode, string $message, array $headers = []): JsonResponse
+    {
+        return new JsonResponse(['error' => true, 'message' => $message], $statusCode, $headers);
     }
 }

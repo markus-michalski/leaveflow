@@ -162,13 +162,11 @@ final class NotificationDispatcherTest extends TestCase
             ->with($this->recipient, NotificationType::ApprovalRequested)
             ->willReturn(true);
 
-        $this->translator->method('trans')
-            ->with(
-                'email.approval_requested.subject',
-                self::anything(),
-                'notifications',
-            )
-            ->willReturn('Neuer Urlaubsantrag wartet auf Genehmigung');
+        $this->translator->method('trans')->willReturnCallback(
+            static fn (string $id, array $parameters = [], ?string $domain = null, ?string $locale = null): string => 'email.approval_requested.subject' === $id && 'notifications' === $domain
+                ? 'Neuer Urlaubsantrag wartet auf Genehmigung'
+                : $id,
+        );
 
         $this->em->expects(self::once())->method('persist');
 

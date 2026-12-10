@@ -99,7 +99,8 @@ final class IllnessAlertCheckHandlerTest extends TestCase
         $illnessReq = $this->illnessRequest($reportee, '2026-04-01', '2026-05-12'); // 42 days
 
         $this->employeeRepository->method('findAllActive')->willReturn([$reportee]);
-        $this->leaveRequestRepository->method('findIllnessRequestsForEmployee')
+        $this->leaveRequestRepository->expects(self::once())
+            ->method('findIllnessRequestsForEmployee')
             ->with($reportee)
             ->willReturn([$illnessReq]);
         $this->illnessAlertRepository->method('existsForEmployeePeriod')->willReturn(false);

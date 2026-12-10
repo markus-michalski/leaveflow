@@ -72,7 +72,7 @@ class LdapAuthenticatorTest extends TestCase
         $company->method('getLdapBindPassword')->willReturn('some-encrypted-value');
 
         $this->companyRepo->method('findOneBy')->willReturn($company);
-        $this->encryption->method('tryDecrypt')->with('some-encrypted-value')->willReturn(null);
+        $this->encryption->expects($this->once())->method('tryDecrypt')->with('some-encrypted-value')->willReturn(null);
 
         $this->logger->expects($this->once())->method('critical');
 

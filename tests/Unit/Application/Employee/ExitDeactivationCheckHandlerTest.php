@@ -87,7 +87,10 @@ final class ExitDeactivationCheckHandlerTest extends TestCase
     #[Test]
     public function itSkipsAllWhenJobIsDisabled(): void
     {
-        $this->jobConfig->method('isEnabled')->with(ExitDeactivationCheckHandler::JOB_NAME)->willReturn(false);
+        $this->jobConfig->expects($this->once())
+            ->method('isEnabled')
+            ->with(ExitDeactivationCheckHandler::JOB_NAME)
+            ->willReturn(false);
         $this->jobConfig->expects($this->once())
             ->method('markRun')
             ->with(ExitDeactivationCheckHandler::JOB_NAME, ScheduledJobRunStatus::Skipped);
@@ -141,7 +144,7 @@ final class ExitDeactivationCheckHandlerTest extends TestCase
         $emp2 = $this->createEmployeeWithUser('carol@example.com', 'Carol Jones', 'E003', $joinedAt, $leftAt);
 
         $today = $this->clock->now()->setTime(0, 0);
-        $this->employeeRepository->method('findExitedWithActiveUser')->with($today)->willReturn([$emp1, $emp2]);
+        $this->employeeRepository->expects($this->once())->method('findExitedWithActiveUser')->with($today)->willReturn([$emp1, $emp2]);
 
         $this->entityManager->expects($this->once())->method('flush');
 

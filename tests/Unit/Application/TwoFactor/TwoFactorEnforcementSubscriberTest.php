@@ -110,7 +110,8 @@ final class TwoFactorEnforcementSubscriberTest extends TestCase
             new \DateTimeImmutable('2026-05-12'),
         );
         $this->security->method('getUser')->willReturn($this->user);
-        $this->urlGenerator->method('generate')
+        $this->urlGenerator->expects(self::once())
+            ->method('generate')
             ->with('app_profile_2fa_setup')
             ->willReturn('/profile/2fa/setup');
 
