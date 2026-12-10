@@ -17,6 +17,7 @@ use App\Infrastructure\EventSubscriber\MalformedLocaleSubscriber;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Exception\BadRequestException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
@@ -43,6 +44,18 @@ final class MalformedLocaleSubscriberTest extends TestCase
     }
 
     #[Test]
+    public function itRejectsAnArrayValue(): void
+    {
+        $request = Request::create('/login', 'GET', ['_locale' => ['de', 'en']]);
+        $event = new RequestEvent($this->createStub(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+
+        // InputBag throws this itself; the kernel renders it as a 400.
+        $this->expectException(BadRequestException::class);
+
+        (new MalformedLocaleSubscriber())->onKernelRequest($event);
+    }
+
+    #[Test]
     public function itOnlyActsOnTheMainRequest(): void
     {
         $this->expectNotToPerformAssertions();
@@ -64,6 +77,9 @@ final class MalformedLocaleSubscriberTest extends TestCase
         yield 'english' => ['en'];
         yield 'with region' => ['de_DE'];
         yield 'english region' => ['en_US'];
+        yield 'three-letter language' => ['fil'];
+        yield 'with script' => ['zh_Hant'];
+        yield 'with script and region' => ['zh_Hant_TW'];
     }
 
     /**
@@ -77,6 +93,7 @@ final class MalformedLocaleSubscriberTest extends TestCase
         yield 'too long' => ['english'];
         yield 'too short' => ['d'];
         yield 'trailing junk' => ['de_DEE'];
+        yield 'trailing newline' => ["de\n"];
         yield 'path traversal' => ['../../etc/passwd'];
     }
 

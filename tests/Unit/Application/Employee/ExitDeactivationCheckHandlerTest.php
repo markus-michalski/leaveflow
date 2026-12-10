@@ -87,7 +87,10 @@ final class ExitDeactivationCheckHandlerTest extends TestCase
     #[Test]
     public function itSkipsAllWhenJobIsDisabled(): void
     {
-        $this->jobConfig->method('isEnabled')->willReturn(false);
+        $this->jobConfig->expects($this->once())
+            ->method('isEnabled')
+            ->with(ExitDeactivationCheckHandler::JOB_NAME)
+            ->willReturn(false);
         $this->jobConfig->expects($this->once())
             ->method('markRun')
             ->with(ExitDeactivationCheckHandler::JOB_NAME, ScheduledJobRunStatus::Skipped);

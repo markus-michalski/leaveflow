@@ -19,8 +19,10 @@ use App\Domain\Entity\Employee;
 use App\Domain\Entity\Location;
 use App\Domain\Entity\User;
 use App\Domain\Enum\UserRole;
+use App\Domain\Repository\LeaveEntitlementRepository;
 use App\Domain\ValueObject\WorkSchedule;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -61,6 +63,39 @@ final class ApiEmployeeControllerTest extends WebTestCase
         $user = $this->em->getRepository(User::class)->find($userId);
         self::assertInstanceOf(User::class, $user);
         self::assertFalse($user->isActive(), 'The linked user account must be deactivated.');
+    }
+
+    #[Test]
+    public function deletePersistsNothingWhenTheExitFailsMidway(): void
+    {
+        [$employeeId, $userId, $rawToken] = $this->seedEmployeeWithToken();
+
+        // The balance is read after the exit date is set and the user is
+        // deactivated, so failing here leaves both changes pending.
+        $repository = $this->createStub(LeaveEntitlementRepository::class);
+        $repository->method('findByEmployeeAndYear')->willThrowException(new \RuntimeException('boom'));
+        self::getContainer()->set(LeaveEntitlementRepository::class, $repository);
+
+        $this->client->request(
+            'DELETE',
+            '/api/v1/employees/'.$employeeId,
+            server: ['HTTP_AUTHORIZATION' => 'Bearer '.$rawToken],
+        );
+
+        self::assertResponseStatusCodeSame(Response::HTTP_INTERNAL_SERVER_ERROR);
+
+        // The failed transaction closed the entity manager.
+        $registry = self::getContainer()->get(ManagerRegistry::class);
+        $registry->resetManager();
+        $em = $registry->getManager();
+
+        $employee = $em->getRepository(Employee::class)->find($employeeId);
+        self::assertInstanceOf(Employee::class, $employee);
+        self::assertNull($employee->getLeftAt());
+
+        $user = $em->getRepository(User::class)->find($userId);
+        self::assertInstanceOf(User::class, $user);
+        self::assertTrue($user->isActive());
     }
 
     /**

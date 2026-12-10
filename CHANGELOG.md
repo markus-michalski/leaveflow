@@ -8,10 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Nothing yet
+- `robots.txt` that keeps crawlers away from the login page and the API (the API docs stay crawlable)
 
 ### Changed
-- Nothing yet
+- API requests without valid authentication now return 401 with a `WWW-Authenticate` header, and requests lacking permission return 403 (both previously 500) (#212)
+- Composer resolves dependencies for PHP 8.4.1 (`config.platform.php`) (#226)
 
 ### Deprecated
 - Nothing yet
@@ -20,10 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- Nothing yet
+- `DELETE /api/v1/employees/{id}` now saves the exit date and deactivates the user account (#211)
 
 ### Security
-- Nothing yet
+- Requests with a malformed `_locale` query parameter are rejected with 400 (#171)
 
 ## [1.0.3] - 2026-05-26
 

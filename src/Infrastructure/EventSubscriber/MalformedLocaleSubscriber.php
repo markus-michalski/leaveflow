@@ -30,9 +30,11 @@ use Symfony\Component\HttpKernel\KernelEvents;
 final class MalformedLocaleSubscriber implements EventSubscriberInterface
 {
     /**
-     * Matches a language code, optionally with an uppercase region (e.g. `de`, `en_US`).
+     * Language code, optionally followed by a script and a region
+     * (e.g. `de`, `fil`, `en_US`, `zh_Hant_TW`). The D modifier keeps `$`
+     * from matching before a trailing newline.
      */
-    private const string LOCALE_PATTERN = '/^[a-z]{2}(_[A-Z]{2})?$/';
+    private const string LOCALE_PATTERN = '/^[a-z]{2,3}(_[A-Z][a-z]{3})?(_[A-Z]{2})?$/D';
 
     public static function getSubscribedEvents(): array
     {

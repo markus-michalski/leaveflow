@@ -61,5 +61,12 @@ final class ApiAuthenticationTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(Response::HTTP_UNAUTHORIZED);
         self::assertResponseHasHeader('WWW-Authenticate');
+
+        $response = $this->client->getResponse();
+        self::assertStringContainsString('application/json', (string) $response->headers->get('Content-Type'));
+
+        /** @var array<string, mixed> $body */
+        $body = json_decode((string) $response->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertArrayHasKey('error', $body);
     }
 }
