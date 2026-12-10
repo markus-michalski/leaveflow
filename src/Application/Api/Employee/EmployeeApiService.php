@@ -120,6 +120,13 @@ final class EmployeeApiService
     public function deactivate(Employee $employee, ?\DateTimeImmutable $exitDate = null): void
     {
         $date = $exitDate ?? $this->clock->now();
-        $this->exitService->execute($employee, $date, $employee->getCompany()->getExitLeaveHandling());
+
+        // EmployeeExitService does not flush (the caller owns the transaction).
+        // Wrapping persists the exit date and the linked user's deactivation
+        // together, mirroring create(); without this the API returned 204 but
+        // never wrote the change.
+        $this->entityManager->wrapInTransaction(function () use ($employee, $date): void {
+            $this->exitService->execute($employee, $date, $employee->getCompany()->getExitLeaveHandling());
+        });
     }
 }
