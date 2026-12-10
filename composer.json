@@ -88,6 +88,9 @@
             "symfony/runtime": true
         },
         "bump-after-update": true,
+        "platform": {
+            "php": "8.4.1"
+        },
         "sort-packages": true
     },
     "autoload": {
