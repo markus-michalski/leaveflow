@@ -16,6 +16,7 @@ namespace App\Tests\Unit\Infrastructure\EventSubscriber;
 use App\Infrastructure\EventSubscriber\ApiExceptionSubscriber;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -153,9 +154,11 @@ final class ApiExceptionSubscriberTest extends TestCase
     }
 
     #[Test]
-    public function itLogsHttpExceptionsWithAServerErrorStatus(): void
+    #[TestWith([Response::HTTP_INTERNAL_SERVER_ERROR])]
+    #[TestWith([Response::HTTP_SERVICE_UNAVAILABLE])]
+    public function itLogsHttpExceptionsWithAServerErrorStatus(int $status): void
     {
-        $exception = new HttpException(Response::HTTP_INTERNAL_SERVER_ERROR, 'Storage unavailable.');
+        $exception = new HttpException($status, 'Storage unavailable.');
         $logger = $this->createMock(LoggerInterface::class);
         $logger->expects(self::once())
             ->method('critical')
@@ -166,7 +169,7 @@ final class ApiExceptionSubscriberTest extends TestCase
 
         $response = $event->getResponse();
         self::assertInstanceOf(Response::class, $response);
-        self::assertSame(Response::HTTP_INTERNAL_SERVER_ERROR, $response->getStatusCode());
+        self::assertSame($status, $response->getStatusCode());
         self::assertJsonStringEqualsJsonString(
             '{"error":true,"message":"Storage unavailable."}',
             (string) $response->getContent(),
