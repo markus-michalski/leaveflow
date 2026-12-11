@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - API requests without valid authentication now return 401 with a `WWW-Authenticate` header, and requests lacking permission return 403 (both previously 500) (#212)
 - Composer resolves dependencies for PHP 8.4.1 (`config.platform.php`) (#226)
+- Unexpected API errors now return a generic message
 
 ### Deprecated
 - Nothing yet
@@ -22,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `DELETE /api/v1/employees/{id}` now saves the exit date and deactivates the user account (#211)
+- Server errors on API requests are written to the application log
 
 ### Security
 - Requests with a malformed `_locale` query parameter are rejected with 400 (#171)
