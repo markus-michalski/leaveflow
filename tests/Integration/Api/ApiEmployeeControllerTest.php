@@ -83,6 +83,10 @@ final class ApiEmployeeControllerTest extends WebTestCase
         );
 
         self::assertResponseStatusCodeSame(Response::HTTP_INTERNAL_SERVER_ERROR);
+        self::assertJsonStringEqualsJsonString(
+            '{"error":true,"message":"An unexpected error occurred."}',
+            (string) $this->client->getResponse()->getContent(),
+        );
 
         // The failed transaction closed the entity manager.
         $registry = self::getContainer()->get(ManagerRegistry::class);

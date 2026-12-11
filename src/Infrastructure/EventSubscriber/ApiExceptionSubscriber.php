@@ -36,8 +36,8 @@ use Symfony\Component\Security\Core\User\UserInterface;
  * challenge (not 500), and a forbidden authenticated request gets 403.
  *
  * Setting the response stops propagation, so Symfony's own error logging never
- * runs for these requests. Unexpected exceptions are therefore logged here, and
- * the client only receives a generic message.
+ * runs for these requests. Server errors are therefore logged here. For
+ * unexpected exceptions the client only receives a generic message.
  */
 final class ApiExceptionSubscriber implements EventSubscriberInterface
 {
@@ -83,12 +83,21 @@ final class ApiExceptionSubscriber implements EventSubscriberInterface
         }
 
         if ($exception instanceof HttpExceptionInterface) {
+            if ($exception->getStatusCode() >= Response::HTTP_INTERNAL_SERVER_ERROR) {
+                $this->logServerError($exception);
+            }
+
             return $this->json($exception->getStatusCode(), $exception->getMessage());
         }
 
-        $this->logger->error('Unhandled exception on an API request.', ['exception' => $exception]);
+        $this->logServerError($exception);
 
         return $this->json(Response::HTTP_INTERNAL_SERVER_ERROR, self::UNEXPECTED_ERROR);
+    }
+
+    private function logServerError(\Throwable $exception): void
+    {
+        $this->logger->critical('Server error on an API request.', ['exception' => $exception]);
     }
 
     private function isAuthenticated(): bool
