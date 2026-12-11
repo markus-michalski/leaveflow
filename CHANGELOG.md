@@ -8,18 +8,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `robots.txt` that keeps crawlers away from the login page and the API (the API docs stay crawlable)
+- Nothing yet
 
 ### Changed
-- API requests without valid authentication now return 401 with a `WWW-Authenticate` header, and requests lacking permission return 403 (both previously 500) (#212)
-- Composer resolves dependencies for PHP 8.4.1 (`config.platform.php`) (#226)
-- Unexpected API errors now return a generic message
+- Nothing yet
 
 ### Deprecated
 - Nothing yet
 
 ### Removed
 - Nothing yet
+
+### Fixed
+- Nothing yet
+
+### Security
+- Nothing yet
+
+## [1.1.0] - 2026-12-11
+
+### Added
+- `robots.txt` that keeps crawlers away from the login page and the API (the API docs stay crawlable)
+
+### Changed
+- API requests without valid authentication now return 401 with a `WWW-Authenticate` header, and requests lacking permission return 403 (both previously 500) (#212)
+- Composer resolves dependencies for PHP 8.4.1 (`config.platform.php`) (#226)
+- Unexpected API errors now return a generic message
 
 ### Fixed
 - `DELETE /api/v1/employees/{id}` now saves the exit date and deactivates the user account (#211)
@@ -289,7 +303,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Base Symfony 7.4 skeleton with Twig, Tailwind CSS, and Stimulus/Turbo
 ---
 
-[Unreleased]: https://github.com/markus-michalski/leaveflow/compare/v1.0.3...HEAD
+[Unreleased]: https://github.com/markus-michalski/leaveflow/compare/v1.1.0...HEAD
 [0.18.0]: https://github.com/markus-michalski/leaveflow/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/markus-michalski/leaveflow/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/markus-michalski/leaveflow/compare/v0.16.0...v0.17.0
@@ -316,3 +330,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [1.0.1]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.0.1
 [1.0.2]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.0.2
 [1.0.3]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.0.3
+[1.1.0]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.1.0
