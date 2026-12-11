@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\EventSubscriber;
 
+use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -33,13 +34,19 @@ use Symfony\Component\Security\Core\User\UserInterface;
  * translate the security exceptions the firewall would otherwise have turned
  * into a challenge: an unauthenticated request gets 401 with a Bearer
  * challenge (not 500), and a forbidden authenticated request gets 403.
+ *
+ * Setting the response stops propagation, so Symfony's own error logging never
+ * runs for these requests. Unexpected exceptions are therefore logged here, and
+ * the client only receives a generic message.
  */
 final class ApiExceptionSubscriber implements EventSubscriberInterface
 {
     private const string CHALLENGE = 'Bearer realm="LeaveFlow API"';
+    private const string UNEXPECTED_ERROR = 'An unexpected error occurred.';
 
     public function __construct(
         private readonly TokenStorageInterface $tokenStorage,
+        private readonly LoggerInterface $logger,
     ) {
     }
 
@@ -75,11 +82,13 @@ final class ApiExceptionSubscriber implements EventSubscriberInterface
                 : $this->unauthorized('Authentication required.');
         }
 
-        $statusCode = $exception instanceof HttpExceptionInterface
-            ? $exception->getStatusCode()
-            : Response::HTTP_INTERNAL_SERVER_ERROR;
+        if ($exception instanceof HttpExceptionInterface) {
+            return $this->json($exception->getStatusCode(), $exception->getMessage());
+        }
 
-        return $this->json($statusCode, $exception->getMessage());
+        $this->logger->error('Unhandled exception on an API request.', ['exception' => $exception]);
+
+        return $this->json(Response::HTTP_INTERNAL_SERVER_ERROR, self::UNEXPECTED_ERROR);
     }
 
     private function isAuthenticated(): bool

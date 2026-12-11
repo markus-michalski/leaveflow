@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - API requests without valid authentication now return 401 with a `WWW-Authenticate` header, and requests lacking permission return 403 (both previously 500) (#212)
 - Composer resolves dependencies for PHP 8.4.1 (`config.platform.php`) (#226)
+- Unexpected API errors now return a generic message; the details are written to the application log
 
 ### Deprecated
 - Nothing yet

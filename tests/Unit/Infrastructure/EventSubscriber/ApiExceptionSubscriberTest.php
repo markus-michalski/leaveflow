@@ -16,6 +16,8 @@ namespace App\Tests\Unit\Infrastructure\EventSubscriber;
 use App\Infrastructure\EventSubscriber\ApiExceptionSubscriber;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
@@ -102,7 +104,53 @@ final class ApiExceptionSubscriberTest extends TestCase
         self::assertSame(Response::HTTP_INTERNAL_SERVER_ERROR, $response->getStatusCode());
     }
 
-    private function subscriber(bool $authenticatedUser = false): ApiExceptionSubscriber
+    #[Test]
+    public function itReturnsAGenericMessageForUnexpectedExceptions(): void
+    {
+        $event = $this->exceptionEvent('/api/v1/employees', new \RuntimeException('internal detail'));
+
+        $this->subscriber()->onKernelException($event);
+
+        $response = $event->getResponse();
+        self::assertInstanceOf(Response::class, $response);
+        self::assertJsonStringEqualsJsonString(
+            '{"error":true,"message":"An unexpected error occurred."}',
+            (string) $response->getContent(),
+        );
+    }
+
+    #[Test]
+    public function itLogsUnexpectedExceptions(): void
+    {
+        $exception = new \RuntimeException('internal detail');
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())
+            ->method('error')
+            ->with(self::anything(), ['exception' => $exception]);
+
+        $this->subscriber(logger: $logger)->onKernelException(
+            $this->exceptionEvent('/api/v1/employees', $exception),
+        );
+    }
+
+    #[Test]
+    public function itKeepsTheMessageOfHttpExceptionsWithoutLoggingThem(): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::never())->method('error');
+        $event = $this->exceptionEvent('/api/v1/employees', new NotFoundHttpException('Location not found.'));
+
+        $this->subscriber(logger: $logger)->onKernelException($event);
+
+        $response = $event->getResponse();
+        self::assertInstanceOf(Response::class, $response);
+        self::assertJsonStringEqualsJsonString(
+            '{"error":true,"message":"Location not found."}',
+            (string) $response->getContent(),
+        );
+    }
+
+    private function subscriber(bool $authenticatedUser = false, ?LoggerInterface $logger = null): ApiExceptionSubscriber
     {
         $tokenStorage = $this->createStub(TokenStorageInterface::class);
 
@@ -114,7 +162,7 @@ final class ApiExceptionSubscriberTest extends TestCase
             $tokenStorage->method('getToken')->willReturn(null);
         }
 
-        return new ApiExceptionSubscriber($tokenStorage);
+        return new ApiExceptionSubscriber($tokenStorage, $logger ?? new NullLogger());
     }
 
     private function exceptionEvent(string $path, \Throwable $exception): ExceptionEvent
