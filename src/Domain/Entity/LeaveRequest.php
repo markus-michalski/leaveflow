@@ -88,7 +88,7 @@ class LeaveRequest
         cascade: ['persist', 'remove'],
         orphanRemoval: true,
     )]
-    #[ORM\OrderBy(['date' => 'ASC'])]
+    #[ORM\OrderBy(['date' => \SortDirection::Ascending])]
     private Collection $days;
 
     public function __construct(

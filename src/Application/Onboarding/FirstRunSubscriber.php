@@ -19,6 +19,7 @@ use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
+use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * Redirects every request to /setup until the single-tenant Company
@@ -26,9 +27,11 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  * static-asset prefixes so the form can actually render and post.
  *
  * Caches the first-run status in a private property so a fully-set-up
- * tenant doesn't query CompanyRepository on every request.
+ * tenant doesn't query CompanyRepository on every request. The cache lives
+ * for one request: in a long-running worker the kernel calls reset() between
+ * requests, so the finished setup is seen on the next one.
  */
-final class FirstRunSubscriber implements EventSubscriberInterface
+final class FirstRunSubscriber implements EventSubscriberInterface, ResetInterface
 {
     /**
      * @var list<string>
@@ -77,6 +80,11 @@ final class FirstRunSubscriber implements EventSubscriberInterface
         $event->setResponse(new RedirectResponse(
             $this->urlGenerator->generate('app_setup_index'),
         ));
+    }
+
+    public function reset(): void
+    {
+        $this->companyExists = null;
     }
 
     private function isCompanyConfigured(): bool

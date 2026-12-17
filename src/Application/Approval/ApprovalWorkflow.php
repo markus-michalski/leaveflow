@@ -18,6 +18,7 @@ use App\Domain\Entity\LeaveRequest;
 use App\Domain\Enum\LeaveRequestStatus;
 use App\Domain\Enum\LeaveRequestTransition;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Component\Workflow\WorkflowInterface;
 
 /**
@@ -39,6 +40,7 @@ use Symfony\Component\Workflow\WorkflowInterface;
 final class ApprovalWorkflow
 {
     public function __construct(
+        #[Target('leave_request_approval')]
         private readonly WorkflowInterface $leaveRequestApprovalStateMachine,
         private readonly ClockInterface $clock,
     ) {
