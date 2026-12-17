@@ -44,6 +44,7 @@
         "symfony/http-kernel": "^8.2",
         "symfony/intl": "^8.2",
         "symfony/ldap": "^8.2",
+        "symfony/lock": "^8.2",
         "symfony/mailer": "^8.2",
         "symfony/mime": "^8.2",
         "symfony/monolog-bundle": "^4.0",

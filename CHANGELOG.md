@@ -14,11 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - All Symfony components on the 8.2 release line (8.2.2); scheb/2fa 8.10.0, Guzzle 8.8.1 and further dependency updates (doctrine/migrations 3.10, monolog 3.14, league/oauth2-client 2.10, firebase/php-jwt 7.3). Dependabot keeps Symfony on the pinned line (#232)
 - CI runs `composer audit` and smoke tests (container, Twig, translations, Doctrine mapping); PHPStan now checks level 9. New `make audit` and `make smoke` targets, both part of `make ci` (#233)
 
+- Scheduler workers: both schedules keep their last run in the cache and hold a lock (new dependency `symfony/lock`, new env variable `LOCK_DSN`, default `flock`). A job that fell due while no worker ran (restart, short outage) runs when the next worker starts, and two workers no longer run the same job twice. The deployment guide now recommends long-running systemd workers instead of a worker started every minute (#236)
+
 ### Deprecated
 - Nothing yet
 
 ### Removed
-- Nothing yet
+- Example systemd `.timer` units for the scheduler workers; the example `.service` units now run permanently (#236)
 
 ### Fixed
 - Google and Microsoft login show a clear error message when the provider returns no account ID (#233)
