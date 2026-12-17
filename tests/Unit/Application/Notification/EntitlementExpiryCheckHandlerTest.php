@@ -165,10 +165,13 @@ final class EntitlementExpiryCheckHandlerTest extends TestCase
 
         self::assertNotNull($capturedPayload);
         // 2026-05-02 -> 2026-05-20 = 18 days
-        self::assertSame(18, $capturedPayload['daysRemaining']);
-        self::assertSame('20.05.2026', $capturedPayload['expiresAt']);
-        self::assertSame('16,00', $capturedPayload['hoursRemaining']);
-        self::assertSame(2026, $capturedPayload['year']);
+        self::assertSame([
+            'daysRemaining' => 18,
+            'expiresAt' => '20.05.2026',
+            'hoursRemaining' => '16,00',
+            'year' => 2026,
+            'entitlementType' => 'carryover',
+        ], $capturedPayload);
     }
 
     #[Test]

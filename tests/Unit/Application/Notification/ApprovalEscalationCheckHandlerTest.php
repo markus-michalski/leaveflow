@@ -179,7 +179,14 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
         ($this->createHandler())(new ApprovalEscalationCheckMessage());
 
         self::assertNotNull($capturedPayload);
-        self::assertSame(7, $capturedPayload['daysWaiting']);
+        self::assertSame([
+            'employeeName' => 'Jane Doe',
+            'absenceTypeName' => 'Urlaub',
+            'startDate' => '06.07.2026',
+            'endDate' => '10.07.2026',
+            'daysWaiting' => 7,
+            'thresholdDays' => 3,
+        ], $capturedPayload);
     }
 
     #[Test]
