@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace App\Presentation\Controller\Admin;
 
 use App\Application\Approval\ApprovalConflictException;
-use App\Application\Entitlement\EntitlementDeletionService;
+use App\Application\Entitlement\EntitlementDeletionServiceInterface;
 use App\Application\Input\InputValue;
 use App\Domain\Calculator\ProRataEntitlementCalculator;
 use App\Domain\Entity\Company;
@@ -55,7 +55,7 @@ final class AdminEntitlementController extends AbstractController
         private readonly TranslatorInterface $translator,
         private readonly ClockInterface $clock,
         private readonly ProRataEntitlementCalculator $proRataCalculator,
-        private readonly EntitlementDeletionService $deletion,
+        private readonly EntitlementDeletionServiceInterface $deletion,
     ) {
     }
 

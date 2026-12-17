@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Admin;
 
+use App\Application\Approval\ApprovalConflictException;
+use App\Application\Entitlement\EntitlementDeletionServiceInterface;
 use App\DataFixtures\AppFixtures;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
@@ -687,6 +689,35 @@ final class AdminEntitlementControllerTest extends WebTestCase
         self::assertResponseRedirects('/admin/entitlements?year=2027');
         $this->client->followRedirect();
         self::assertSelectorTextContains('body', 'Löschen nicht möglich');
+
+        $this->em->clear();
+        self::assertNotNull($this->em->find(LeaveEntitlement::class, $id));
+    }
+
+    #[Test]
+    public function aLockThatCannotBeTakenWhileDeletingShowsAConflictMessage(): void
+    {
+        $entitlement = $this->createEntitlement(2027, LeaveEntitlementType::Regular, 240.0, null);
+        $this->em->flush();
+        $id = $entitlement->getId();
+
+        // One container for the whole test, so the controller gets the stub.
+        $this->client->disableReboot();
+        self::getContainer()->set(EntitlementDeletionServiceInterface::class, new class implements EntitlementDeletionServiceInterface {
+            public function deleteIfUnused(LeaveEntitlement $entitlement): float
+            {
+                throw new ApprovalConflictException();
+            }
+        });
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/entitlements?year=2027');
+        $form = $crawler->filter('form[data-testid="entitlement-delete-form-'.$id.'"]')->form();
+        $this->client->submit($form);
+
+        self::assertResponseRedirects('/admin/entitlements?year=2027');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'gleichzeitig geändert');
 
         $this->em->clear();
         self::assertNotNull($this->em->find(LeaveEntitlement::class, $id));

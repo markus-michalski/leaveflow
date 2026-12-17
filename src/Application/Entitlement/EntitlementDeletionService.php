@@ -31,18 +31,13 @@ use Doctrine\ORM\EntityManagerInterface;
  * approval then either waits for the delete or is turned away by its own
  * version check.
  */
-final readonly class EntitlementDeletionService
+final readonly class EntitlementDeletionService implements EntitlementDeletionServiceInterface
 {
     public function __construct(
         private EntityManagerInterface $entityManager,
     ) {
     }
 
-    /**
-     * @return float 0.0 when the entitlement was deleted, otherwise the hours already booked on it
-     *
-     * @throws ApprovalConflictException when the row could not be locked in time
-     */
     public function deleteIfUnused(LeaveEntitlement $entitlement): float
     {
         try {

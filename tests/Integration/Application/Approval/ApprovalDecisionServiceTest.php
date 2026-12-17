@@ -280,11 +280,17 @@ final class ApprovalDecisionServiceTest extends KernelTestCase
         [$request, $manager] = $this->createPendingRequest();
         $requestId = $request->getId();
         $queue = self::getContainer()->get(AfterFlushQueue::class);
-        $queue->defer(static function (): void {
+        /** @var \ArrayObject<int, bool> $attempts */
+        $attempts = new \ArrayObject();
+        $queue->defer(static function () use ($attempts): void {
+            $attempts[] = true;
+
             throw new \RuntimeException('mail server is down');
         });
 
         $this->service->approve($request, $manager);
+
+        self::assertCount(1, $attempts, 'The send must have been attempted after the commit.');
 
         $this->em->clear();
         $reloaded = $this->em->find(LeaveRequest::class, $requestId);
