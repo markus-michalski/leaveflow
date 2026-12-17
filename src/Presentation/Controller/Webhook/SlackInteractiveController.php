@@ -13,7 +13,8 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Webhook;
 
-use App\Application\Approval\ApprovalWorkflow;
+use App\Application\Approval\ApprovalConflictException;
+use App\Application\Approval\ApprovalDecisionService;
 use App\Application\Approval\InvalidTransitionException;
 use App\Application\Input\InputValue;
 use App\Application\Leave\InsufficientLeaveBalanceException;
@@ -29,7 +30,6 @@ use App\Domain\Enum\UserRole;
 use App\Domain\Repository\AbsenceTypeRepository;
 use App\Domain\Repository\CompanyRepository;
 use App\Domain\Repository\LeaveRequestRepository;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -57,11 +57,10 @@ final class SlackInteractiveController extends AbstractController
         private readonly EncryptionServiceInterface $encryption,
         private readonly SlackUserResolver $userResolver,
         private readonly SlackNotifierInterface $notifier,
-        private readonly ApprovalWorkflow $approvalWorkflow,
+        private readonly ApprovalDecisionService $decisions,
         private readonly LeaveRequestRepository $leaveRequestRepository,
         private readonly AbsenceTypeRepository $absenceTypeRepository,
         private readonly LeaveRequestService $leaveRequestService,
-        private readonly EntityManagerInterface $entityManager,
     ) {
     }
 
@@ -144,14 +143,12 @@ final class SlackInteractiveController extends AbstractController
 
             try {
                 if ('approve' === $actionName) {
-                    $this->approvalWorkflow->approve($leaveRequest, $actor);
+                    $this->decisions->approve($leaveRequest, $actor);
                 } elseif ('reject' === $actionName) {
-                    $this->approvalWorkflow->reject($leaveRequest, $actor, self::DEFAULT_REJECT_REASON);
+                    $this->decisions->reject($leaveRequest, $actor, self::DEFAULT_REJECT_REASON);
                 } else {
                     continue;
                 }
-
-                $this->entityManager->flush();
 
                 if ('' !== $responseUrl) {
                     $statusText = 'approve' === $actionName ? 'Genehmigt ✓' : 'Abgelehnt ✗';
@@ -168,6 +165,18 @@ final class SlackInteractiveController extends AbstractController
                         'text' => 'Dieser Antrag kann nicht mehr geändert werden.',
                     ]);
                 }
+            } catch (ApprovalConflictException) {
+                if ('' !== $responseUrl) {
+                    $this->notifier->sendResponseUrl($responseUrl, [
+                        'replace_original' => false,
+                        'response_type' => 'ephemeral',
+                        'text' => 'Der Antrag wurde gerade gleichzeitig geändert. Es wurde nichts gespeichert, bitte versuche es erneut.',
+                    ]);
+                }
+
+                // The EntityManager is closed after a conflict; further
+                // actions in this payload cannot be saved.
+                break;
             }
         }
 

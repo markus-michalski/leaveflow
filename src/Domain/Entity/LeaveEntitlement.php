@@ -59,6 +59,14 @@ class LeaveEntitlement
     private float $hoursUsed = 0.0;
 
     /**
+     * Optimistic-lock version: two bookings on the same entitlement at the
+     * same time cannot overwrite each other's hoursUsed.
+     */
+    #[ORM\Version]
+    #[ORM\Column(name: 'version', type: Types::INTEGER, options: ['default' => 1])]
+    private int $version = 1;
+
+    /**
      * Idempotency timestamp for the EntitlementExpiringSoon notification.
      * Set by the scheduler handler the first time the 30-day window opens
      * for this entitlement; null thereafter prevents daily re-notification.

@@ -1225,6 +1225,7 @@ manager:
             cancel_denied: Cancellation for %name% denied.
             invalid_transition: This transition is no longer valid — the request has been updated elsewhere.
             cancellation_not_allowed: Cancellation is no longer allowed for this request.
+            conflict: The request or the leave entitlement was changed at the same time. Nothing was saved, please try again.
 team:
     calendar:
         title: Team calendar

@@ -13,7 +13,8 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Manager;
 
-use App\Application\Approval\ApprovalWorkflow;
+use App\Application\Approval\ApprovalConflictException;
+use App\Application\Approval\ApprovalDecisionService;
 use App\Application\Approval\CancellationNotAllowedException;
 use App\Application\Approval\InvalidTransitionException;
 use App\Application\Approval\LeaveRequestApprovalAttribute;
@@ -28,7 +29,6 @@ use App\Domain\Repository\CompanyRepository;
 use App\Domain\Repository\LeaveRequestAuditEntryRepository;
 use App\Domain\Repository\LeaveRequestRepository;
 use App\Presentation\Form\RejectLeaveRequestFormType;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -56,8 +56,7 @@ final class ManagerApprovalController extends AbstractController
         private readonly LeaveRequestRepository $leaveRequestRepository,
         private readonly LeaveRequestAuditEntryRepository $auditRepository,
         private readonly CompanyRepository $companyRepository,
-        private readonly ApprovalWorkflow $approvalWorkflow,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly ApprovalDecisionService $decisions,
         private readonly TranslatorInterface $translator,
     ) {
     }
@@ -123,13 +122,14 @@ final class ManagerApprovalController extends AbstractController
         }
 
         try {
-            $this->approvalWorkflow->approve($leaveRequest, $this->currentEmployee());
-            $this->entityManager->flush();
+            $this->decisions->approve($leaveRequest, $this->currentEmployee());
             $this->addFlash('success', $this->translator->trans('manager.approvals.flash.approved', [
                 '%name%' => $leaveRequest->getEmployee()->getFullName(),
             ]));
         } catch (InvalidTransitionException $e) {
             $this->addFlash('error', $this->translator->trans('manager.approvals.flash.invalid_transition'));
+        } catch (ApprovalConflictException) {
+            $this->addFlash('error', $this->translator->trans('manager.approvals.flash.conflict'));
         }
 
         return $this->redirectToRoute('app_manager_approval_index');
@@ -155,8 +155,7 @@ final class ManagerApprovalController extends AbstractController
         $reason = InputValue::string($form->get('reason')->getData());
 
         try {
-            $this->approvalWorkflow->reject($leaveRequest, $this->currentEmployee(), $reason);
-            $this->entityManager->flush();
+            $this->decisions->reject($leaveRequest, $this->currentEmployee(), $reason);
             $this->addFlash('success', $this->translator->trans('manager.approvals.flash.rejected', [
                 '%name%' => $leaveRequest->getEmployee()->getFullName(),
             ]));
@@ -173,6 +172,8 @@ final class ManagerApprovalController extends AbstractController
             ], new Response('', Response::HTTP_UNPROCESSABLE_ENTITY));
         } catch (InvalidTransitionException) {
             $this->addFlash('error', $this->translator->trans('manager.approvals.flash.invalid_transition'));
+        } catch (ApprovalConflictException) {
+            $this->addFlash('error', $this->translator->trans('manager.approvals.flash.conflict'));
         }
 
         return $this->redirectToRoute('app_manager_approval_index');
@@ -189,8 +190,7 @@ final class ManagerApprovalController extends AbstractController
         }
 
         try {
-            $this->approvalWorkflow->confirmCancel($leaveRequest, $this->currentEmployee());
-            $this->entityManager->flush();
+            $this->decisions->confirmCancel($leaveRequest, $this->currentEmployee());
             $this->addFlash('success', $this->translator->trans('manager.approvals.flash.cancel_confirmed', [
                 '%name%' => $leaveRequest->getEmployee()->getFullName(),
             ]));
@@ -198,6 +198,8 @@ final class ManagerApprovalController extends AbstractController
             $this->addFlash('error', $this->translator->trans('manager.approvals.flash.invalid_transition'));
         } catch (CancellationNotAllowedException) {
             $this->addFlash('error', $this->translator->trans('manager.approvals.flash.cancellation_not_allowed'));
+        } catch (ApprovalConflictException) {
+            $this->addFlash('error', $this->translator->trans('manager.approvals.flash.conflict'));
         }
 
         return $this->redirectToRoute('app_manager_approval_index');
@@ -223,8 +225,7 @@ final class ManagerApprovalController extends AbstractController
         $reason = InputValue::string($form->get('reason')->getData());
 
         try {
-            $this->approvalWorkflow->denyCancel($leaveRequest, $this->currentEmployee(), $reason);
-            $this->entityManager->flush();
+            $this->decisions->denyCancel($leaveRequest, $this->currentEmployee(), $reason);
             $this->addFlash('success', $this->translator->trans('manager.approvals.flash.cancel_denied', [
                 '%name%' => $leaveRequest->getEmployee()->getFullName(),
             ]));
@@ -241,6 +242,8 @@ final class ManagerApprovalController extends AbstractController
             ], new Response('', Response::HTTP_UNPROCESSABLE_ENTITY));
         } catch (InvalidTransitionException) {
             $this->addFlash('error', $this->translator->trans('manager.approvals.flash.invalid_transition'));
+        } catch (ApprovalConflictException) {
+            $this->addFlash('error', $this->translator->trans('manager.approvals.flash.conflict'));
         }
 
         return $this->redirectToRoute('app_manager_approval_index');
