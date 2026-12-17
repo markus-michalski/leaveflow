@@ -17,8 +17,10 @@ namespace App\Application\Input;
  * Typed reads of input values that arrive as mixed: form field data,
  * decoded request payloads, console arguments.
  *
- * Scalars, null and Stringable objects convert as a PHP cast would; anything
- * else (arrays, other objects) gives the empty value instead of an error.
+ * string() converts scalars, null and Stringable objects like a PHP cast and
+ * gives '' for anything else. int() and float() are stricter than a cast: they
+ * accept only int, float and numeric strings and give 0 for everything else
+ * (booleans, partly numeric strings such as '12abc', arrays, objects).
  */
 final class InputValue
 {

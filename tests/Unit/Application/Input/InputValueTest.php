@@ -44,7 +44,7 @@ final class InputValueTest extends TestCase
 
     #[Test]
     #[DataProvider('stringCases')]
-    public function stringConvertsLikeACast(mixed $value, string $expected): void
+    public function stringConvertsScalarsAndStringables(mixed $value, string $expected): void
     {
         self::assertSame($expected, InputValue::string($value));
     }
@@ -60,6 +60,17 @@ final class InputValueTest extends TestCase
         yield 'null' => [null, 0.0];
         yield 'non-numeric string' => ['abc', 0.0];
         yield 'array' => [[1], 0.0];
+        yield 'true' => [true, 0.0];
+        yield 'false' => [false, 0.0];
+        yield 'leading numeric string' => ['12abc', 0.0];
+        yield 'decimal comma' => ['7,5', 0.0];
+        yield 'surrounding whitespace' => [' 5 ', 5.0];
+        yield 'stringable' => [new class implements \Stringable {
+            public function __toString(): string
+            {
+                return '3';
+            }
+        }, 0.0];
     }
 
     #[Test]
@@ -79,6 +90,18 @@ final class InputValueTest extends TestCase
         yield 'float' => [2.9, 2];
         yield 'null' => [null, 0];
         yield 'non-numeric string' => ['x', 0];
+        yield 'array' => [[1], 0];
+        yield 'true' => [true, 0];
+        yield 'false' => [false, 0];
+        yield 'leading numeric string' => ['12abc', 0];
+        yield 'decimal comma' => ['7,5', 0];
+        yield 'surrounding whitespace' => [' 5 ', 5];
+        yield 'stringable' => [new class implements \Stringable {
+            public function __toString(): string
+            {
+                return '3';
+            }
+        }, 0];
     }
 
     #[Test]

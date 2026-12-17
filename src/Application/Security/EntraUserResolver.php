@@ -62,7 +62,10 @@ final class EntraUserResolver
         }
         $email = strtolower(trim($rawEmail));
 
-        $externalId = (string) $azureUser->getId();
+        $externalId = $azureUser->getId();
+        if (!\is_string($externalId) || '' === $externalId) {
+            throw new CustomUserMessageAuthenticationException('entra_missing_account_id');
+        }
 
         $user = $this->userRepository->findByIdp(AuthSource::Entra, $externalId);
         if (null !== $user) {

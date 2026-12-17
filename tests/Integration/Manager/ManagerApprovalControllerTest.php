@@ -185,6 +185,34 @@ final class ManagerApprovalControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function leadCanDenyCancellationWithReason(): void
+    {
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+
+        $workflow = self::getContainer()->get(\App\Application\Approval\ApprovalWorkflow::class);
+        $workflow->approve($request, $this->leadEmployee);
+        $workflow->requestCancel($request, $this->teamMember);
+        $this->em->flush();
+        self::assertSame(LeaveRequestStatus::CancelRequested, $request->getStatus());
+
+        $this->loginAs('lead@leaveflow.test');
+
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$request->getId());
+        $form = $crawler->filter('form[data-testid="deny-cancel-form"]')->form();
+        $this->client->submit($form, [
+            $form->getName().'[reason]' => 'Projektphase, Urlaub bleibt bestehen',
+        ]);
+
+        self::assertResponseRedirects('/manager/approvals');
+
+        $this->em->clear();
+        $entry = $this->em->getRepository(LeaveRequestAuditEntry::class)->findOneBy(['transition' => 'deny_cancel']);
+        self::assertNotNull($entry);
+        self::assertSame('Projektphase, Urlaub bleibt bestehen', $entry->getReason());
+    }
+
+    #[Test]
     public function leadCannotAccessOwnRequestDetailPage(): void
     {
         $request = $this->storeRequest($this->leadEmployee);

@@ -199,8 +199,8 @@ class SlackBlockBuilderTest extends TestCase
         ];
         $modal = $this->builder->buildLeaveRequestModal($options);
 
-        self::assertSame('modal', $modal['type']);
-        self::assertSame('leave_request_submit', $modal['callback_id']);
+        self::assertSame('modal', self::valueAt($modal, 'type'));
+        self::assertSame('leave_request_submit', self::valueAt($modal, 'callback_id'));
 
         $blockIds = array_column(self::arrayAt($modal, 'blocks'), 'block_id');
         self::assertContains('absence_type', $blockIds);

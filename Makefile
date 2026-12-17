@@ -11,6 +11,8 @@
 #   make cs         — run PHP-CS-Fixer (dry-run)
 #   make cs-fix     — run PHP-CS-Fixer (apply fixes)
 #   make deptrac    — check architecture boundaries
+#   make audit      — composer audit against composer.lock
+#   make smoke      — container, Twig, translation and mapping lint
 #   make ci         — full CI pipeline locally (audit + stan + cs + test + deptrac + smoke)
 #   make shell      — open a bash shell inside the app container
 #

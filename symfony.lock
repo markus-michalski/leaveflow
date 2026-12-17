@@ -339,10 +339,7 @@
             "branch": "main",
             "version": "8.2",
             "ref": "939ab3e95126f02c1d7a481abf72c40f810ea1cb"
-        },
-        "files": [
-            "config/packages/csrf_protection.yaml"
-        ]
+        }
     },
     "symfony/stimulus-bundle": {
         "version": "2.35",

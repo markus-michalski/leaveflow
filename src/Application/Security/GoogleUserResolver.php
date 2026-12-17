@@ -58,7 +58,7 @@ final class GoogleUserResolver
             throw new CustomUserMessageAuthenticationException('google_email_not_verified');
         }
 
-        $externalId = $googleUser->getId();
+        $externalId = $claims['sub'] ?? null;
         if (!\is_string($externalId) || '' === $externalId) {
             throw new CustomUserMessageAuthenticationException('google_missing_account_id');
         }

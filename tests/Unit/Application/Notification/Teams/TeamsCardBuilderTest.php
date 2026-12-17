@@ -86,8 +86,8 @@ class TeamsCardBuilderTest extends TestCase
         self::assertSame('application/vnd.microsoft.card.adaptive', self::valueAt($card, 'attachments', 0, 'contentType'));
 
         $content = self::arrayAt($card, 'attachments', 0, 'content');
-        self::assertSame('AdaptiveCard', $content['type']);
-        self::assertSame('1.4', $content['version']);
+        self::assertSame('AdaptiveCard', self::valueAt($content, 'type'));
+        self::assertSame('1.4', self::valueAt($content, 'version'));
     }
 
     #[Test]
@@ -139,7 +139,7 @@ class TeamsCardBuilderTest extends TestCase
         $card = $this->builder->buildDecisionCard($this->request, 'approved', 'Maya Manager');
         $titleBlock = self::arrayAt($card, 'attachments', 0, 'content', 'body', 0);
 
-        self::assertSame('Good', $titleBlock['color']);
+        self::assertSame('Good', self::valueAt($titleBlock, 'color'));
         self::assertStringContainsString('Genehmigt', self::stringAt($titleBlock, 'text'));
     }
 
@@ -149,7 +149,7 @@ class TeamsCardBuilderTest extends TestCase
         $card = $this->builder->buildDecisionCard($this->request, 'rejected', 'Maya Manager');
         $titleBlock = self::arrayAt($card, 'attachments', 0, 'content', 'body', 0);
 
-        self::assertSame('Attention', $titleBlock['color']);
+        self::assertSame('Attention', self::valueAt($titleBlock, 'color'));
         self::assertStringContainsString('Abgelehnt', self::stringAt($titleBlock, 'text'));
     }
 
@@ -176,10 +176,18 @@ class TeamsCardBuilderTest extends TestCase
      *
      * @param array<string, mixed> $card
      *
-     * @return array<mixed>
+     * @return array<string, string>
      */
     private static function factValues(array $card): array
     {
-        return array_column(self::arrayAt($card, 'attachments', 0, 'content', 'body', 1, 'facts'), 'value', 'title');
+        $facts = self::arrayAt($card, 'attachments', 0, 'content', 'body', 1, 'facts');
+        self::assertNotSame([], $facts, 'The card has no facts.');
+
+        $values = [];
+        foreach (array_keys($facts) as $index) {
+            $values[self::stringAt($facts, $index, 'title')] = self::stringAt($facts, $index, 'value');
+        }
+
+        return $values;
     }
 }

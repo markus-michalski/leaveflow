@@ -412,7 +412,7 @@ final class AdminEmployeeController extends AbstractController
     }
 
     /**
-     * @param FormInterface<Employee|null> $form
+     * @param FormInterface<array<string, mixed>|null> $form
      */
     private function requireLocation(FormInterface $form): Location
     {
@@ -425,7 +425,7 @@ final class AdminEmployeeController extends AbstractController
     }
 
     /**
-     * @param FormInterface<Employee|null> $form
+     * @param FormInterface<array<string, mixed>|null> $form
      */
     private function optionalUser(FormInterface $form): ?User
     {
@@ -435,7 +435,7 @@ final class AdminEmployeeController extends AbstractController
     }
 
     /**
-     * @param FormInterface<Employee|null> $form
+     * @param FormInterface<array<string, mixed>|null> $form
      */
     private function optionalDepartment(FormInterface $form): ?Department
     {
@@ -445,7 +445,7 @@ final class AdminEmployeeController extends AbstractController
     }
 
     /**
-     * @param FormInterface<Employee|null> $form
+     * @param FormInterface<array<string, mixed>|null> $form
      */
     private function requireDate(FormInterface $form, string $field): \DateTimeImmutable
     {
@@ -467,7 +467,7 @@ final class AdminEmployeeController extends AbstractController
     }
 
     /**
-     * @param FormInterface<Employee|null> $form
+     * @param FormInterface<array<string, mixed>|null> $form
      */
     private function optionalDate(FormInterface $form, string $field): ?\DateTimeImmutable
     {
@@ -480,7 +480,7 @@ final class AdminEmployeeController extends AbstractController
     }
 
     /**
-     * @param FormInterface<Employee|null> $form
+     * @param FormInterface<array<string, mixed>|null> $form
      */
     private function buildSchedule(FormInterface $form): WorkSchedule
     {
@@ -518,7 +518,7 @@ final class AdminEmployeeController extends AbstractController
     }
 
     /**
-     * @param FormInterface<Employee|null> $form
+     * @param FormInterface<array<string, mixed>|null> $form
      */
     private function prefillForm(FormInterface $form, Employee $employee): void
     {

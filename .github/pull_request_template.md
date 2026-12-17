@@ -26,7 +26,7 @@
 - [ ] `make stan` — PHPStan Level 9 clean
 - [ ] `make cs` — PHP-CS-Fixer reports no violations
 - [ ] `make deptrac` — no layer dependency violations
-- [ ] `make audit` — no known advisories in `composer.lock`
+- [ ] `make audit` — `composer audit --locked` passes
 - [ ] `make smoke` — container, Twig, translations and mapping lint clean
 
 ### Documentation

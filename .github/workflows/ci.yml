@@ -36,6 +36,9 @@ jobs:
       - name: Validate composer.json
         run: composer validate --strict
 
+      - name: Composer audit
+        run: composer audit --locked
+
       - name: Cache Composer dependencies
         uses: actions/cache@v6
         with:
@@ -45,9 +48,6 @@ jobs:
 
       - name: Install dependencies
         run: composer install --prefer-dist --no-progress --no-interaction
-
-      - name: Composer audit
-        run: composer audit --locked
 
       - name: PHP-CS-Fixer
         env:

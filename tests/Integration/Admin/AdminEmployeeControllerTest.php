@@ -195,6 +195,42 @@ final class AdminEmployeeControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function adminEditsNameAndEmployeeNumber(): void
+    {
+        $company = $this->em->getRepository(Company::class)->findOneBy([]);
+        \assert($company instanceof Company);
+
+        $employee = new Employee(
+            $company,
+            'Erika Alt',
+            'EMP-OLD',
+            $this->hq,
+            WorkSchedule::standardFullTime(),
+            new \DateTimeImmutable('2024-01-01'),
+        );
+        $this->em->persist($employee);
+        $this->em->flush();
+        $id = $employee->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/employees/'.$id.'/edit');
+        $form = $crawler->filter('form[data-testid="admin-employee-form"]')->form();
+        $formName = $form->getName();
+
+        $this->client->submit($form, [
+            $formName.'[fullName]' => 'Erika Neu',
+            $formName.'[employeeNumber]' => '  EMP-NEW  ',
+        ]);
+
+        self::assertResponseRedirects('/admin/employees');
+
+        $this->em->clear();
+        $updated = $this->em->find(Employee::class, $id);
+        self::assertNotNull($updated);
+        self::assertSame('Erika Neu', $updated->getFullName());
+    }
+
+    #[Test]
     public function duplicateEmployeeNumberShowsFormErrorNotCrash(): void
     {
         $this->loginAs('admin@leaveflow.test');

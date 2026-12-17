@@ -1,6 +1,6 @@
 # LeaveFlow — Roadmap
 
-Modern open-source leave management for SMBs, built with Symfony 7.4.
+Modern open-source leave management for SMBs, built with Symfony 8.2.
 
 **Strategy:** MVP first (Phases 0-6), then layered additions. Each phase is sequentially executable with a hard exit criterion.
 
@@ -8,7 +8,7 @@ Modern open-source leave management for SMBs, built with Symfony 7.4.
 
 ## Tech Stack
 
-- **Backend:** Symfony 7.4 LTS, PHP 8.4+
+- **Backend:** Symfony 8.2, PHP 8.4+
 - **Frontend:** Twig + Turbo + Stimulus, Tailwind CSS + Flowbite via Asset Mapper
 - **Database:** MariaDB 11 (Doctrine ORM 3)
 - **Calendar:** FullCalendar.js via Stimulus controller

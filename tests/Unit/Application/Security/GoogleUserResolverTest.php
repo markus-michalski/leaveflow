@@ -24,6 +24,7 @@ use App\Domain\Repository\UserRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use League\OAuth2\Client\Provider\GoogleUser;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
@@ -117,14 +118,41 @@ final class GoogleUserResolverTest extends TestCase
         $this->makeResolver()->resolve($this->makeGoogleUser('sub-unverified', 'unverified@acme.com', emailVerified: false));
     }
 
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function profilesWithoutAccountId(): iterable
+    {
+        yield 'empty sub' => [['sub' => '', 'email' => 'no-id@acme.com', 'email_verified' => true]];
+        yield 'missing sub' => [['email' => 'no-id@acme.com', 'email_verified' => true]];
+        yield 'non-string sub' => [['sub' => 12345, 'email' => 'no-id@acme.com', 'email_verified' => true]];
+    }
+
+    /**
+     * @param array<string, mixed> $profile
+     */
     #[Test]
-    public function throwsWhenGoogleProfileHasNoAccountId(): void
+    #[DataProvider('profilesWithoutAccountId')]
+    public function throwsWhenGoogleProfileHasNoAccountId(array $profile): void
     {
         $this->withEnabledCompany();
 
+        $userRepository = $this->createMock(UserRepository::class);
+        $userRepository->expects(self::never())->method('findByIdp');
+        $userRepository->expects(self::never())->method('findOneByEmail');
+        $provisioning = $this->createMock(UserProvisioningServiceInterface::class);
+        $provisioning->expects(self::never())->method('provisionFromIdpClaims');
+
+        $resolver = new GoogleUserResolver(
+            $userRepository,
+            $this->companyRepository,
+            $provisioning,
+            $this->createStub(EntityManagerInterface::class),
+        );
+
         $this->expectException(CustomUserMessageAuthenticationException::class);
         $this->expectExceptionMessage('google_missing_account_id');
-        $this->makeResolver()->resolve($this->makeGoogleUser('', 'no-id@acme.com'));
+        $resolver->resolve(new GoogleUser($profile));
     }
 
     #[Test]

@@ -1,0 +1,262 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * This file is part of LeaveFlow.
+ *
+ * (c) Markus Michalski <ich@markus-michalski.net>
+ *
+ * For the full copyright and license information, please view the LICENSE.md
+ * file that was distributed with this source code.
+ */
+
+namespace App\Tests\Integration\Webhook;
+
+use App\Application\Security\EncryptionServiceInterface;
+use App\Domain\Entity\AbsenceType;
+use App\Domain\Entity\Company;
+use App\Domain\Entity\Department;
+use App\Domain\Entity\Employee;
+use App\Domain\Entity\LeaveEntitlement;
+use App\Domain\Entity\LeaveRequest;
+use App\Domain\Entity\Location;
+use App\Domain\Entity\User;
+use App\Domain\Enum\LeaveDayStatus;
+use App\Domain\Enum\LeaveDayType;
+use App\Domain\Enum\LeaveEntitlementType;
+use App\Domain\Enum\LeaveRequestStatus;
+use App\Domain\Enum\UserRole;
+use App\Domain\Enum\Weekday;
+use App\Domain\ValueObject\LeaveBreakdown;
+use App\Domain\ValueObject\LeaveDay;
+use App\Domain\ValueObject\WorkSchedule;
+use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\Test;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\HttpFoundation\Response;
+
+final class SlackInteractiveControllerTest extends WebTestCase
+{
+    private const string SIGNING_SECRET = 'test-signing-secret';
+    private const string LEAD_SLACK_ID = 'U0LEAD';
+
+    private KernelBrowser $client;
+    private EntityManagerInterface $em;
+    private Company $company;
+    private Employee $teamMember;
+    private AbsenceType $urlaub;
+    private LeaveRequest $pending;
+
+    protected function setUp(): void
+    {
+        $this->client = self::createClient();
+        $this->em = self::getContainer()->get(EntityManagerInterface::class);
+        $this->seed();
+    }
+
+    #[Test]
+    public function approveButtonApprovesThePendingRequest(): void
+    {
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(LeaveRequestStatus::Approved, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function rejectButtonRejectsThePendingRequest(): void
+    {
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'actions' => [['action_id' => 'reject:'.$this->pending->getId()]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(LeaveRequestStatus::Rejected, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function unknownSlackUserCannotDecide(): void
+    {
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => 'U0STRANGER'],
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        $response = json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR);
+        self::assertIsArray($response);
+        self::assertIsString($response['text'] ?? null);
+        self::assertStringContainsString('nicht mit LeaveFlow verknüpft', $response['text']);
+        self::assertSame(LeaveRequestStatus::Pending, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function payloadWithoutTypeIsAnsweredWithAnEmptyObject(): void
+    {
+        $this->post(['user' => ['id' => self::LEAD_SLACK_ID]]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('[]', (string) $this->client->getResponse()->getContent());
+        self::assertSame(LeaveRequestStatus::Pending, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function modalSubmissionCreatesALeaveRequest(): void
+    {
+        $this->post([
+            'type' => 'view_submission',
+            'user' => ['id' => 'U0MEMBER'],
+            'view' => [
+                'callback_id' => 'leave_request_submit',
+                'state' => ['values' => [
+                    'absence_type' => ['value' => ['selected_option' => ['value' => (string) $this->urlaub->getId()]]],
+                    'start_date' => ['value' => ['selected_date' => '2099-08-03']],
+                    'end_date' => ['value' => ['selected_date' => '2099-08-04']],
+                ]],
+            ],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('"clear"', (string) $this->client->getResponse()->getContent());
+
+        $this->em->clear();
+        $created = $this->em->getRepository(LeaveRequest::class)->findOneBy([
+            'startDate' => new \DateTimeImmutable('2099-08-03'),
+        ]);
+        self::assertNotNull($created);
+        self::assertSame('Jane Member', $created->getEmployee()->getFullName());
+    }
+
+    #[Test]
+    public function modalSubmissionWithAnotherCallbackIsIgnored(): void
+    {
+        $this->post([
+            'type' => 'view_submission',
+            'user' => ['id' => 'U0MEMBER'],
+            'view' => ['callback_id' => 'something_else'],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('[]', (string) $this->client->getResponse()->getContent());
+    }
+
+    #[Test]
+    public function requestWithoutValidSignatureIsForbidden(): void
+    {
+        $body = http_build_query(['payload' => json_encode(['type' => 'block_actions'], \JSON_THROW_ON_ERROR)]);
+        $this->client->request('POST', '/webhook/slack/interactive', [], [], [
+            'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+            'HTTP_X_SLACK_REQUEST_TIMESTAMP' => (string) time(),
+            'HTTP_X_SLACK_SIGNATURE' => 'v0=deadbeef',
+        ], $body);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function post(array $payload): void
+    {
+        $fields = ['payload' => json_encode($payload, \JSON_THROW_ON_ERROR)];
+        // Slack signs the raw form-encoded body; the controller reads the parsed field.
+        $body = http_build_query($fields);
+        $timestamp = (string) time();
+        $signature = 'v0='.hash_hmac('sha256', "v0:{$timestamp}:{$body}", self::SIGNING_SECRET);
+
+        $this->client->request('POST', '/webhook/slack/interactive', $fields, [], [
+            'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+            'HTTP_X_SLACK_REQUEST_TIMESTAMP' => $timestamp,
+            'HTTP_X_SLACK_SIGNATURE' => $signature,
+        ], $body);
+    }
+
+    private function reloadedStatus(): LeaveRequestStatus
+    {
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveRequest::class, $this->pending->getId());
+        self::assertNotNull($reloaded);
+
+        return $reloaded->getStatus();
+    }
+
+    private function seed(): void
+    {
+        $encryption = self::getContainer()->get(EncryptionServiceInterface::class);
+
+        $this->company = new Company('Acme GmbH', 36);
+        $this->company->enableSlack();
+        $this->company->setSlackSigningSecret($encryption->encrypt(self::SIGNING_SECRET));
+        $this->em->persist($this->company);
+
+        $location = new Location($this->company, 'HQ', 'DE', 'DE-BE', 'Berlin');
+        $this->em->persist($location);
+
+        $schedule = WorkSchedule::autoDistribute(40.0, [
+            Weekday::Monday, Weekday::Tuesday, Weekday::Wednesday, Weekday::Thursday, Weekday::Friday,
+        ]);
+
+        $leadUser = new User($this->company, 'lead@leaveflow.test', UserRole::Manager);
+        $leadUser->setSlackUserId(self::LEAD_SLACK_ID);
+        $this->em->persist($leadUser);
+        $lead = new Employee(
+            company: $this->company,
+            fullName: 'Max Lead',
+            employeeNumber: 'EMP-LEAD',
+            location: $location,
+            workSchedule: $schedule,
+            joinedAt: new \DateTimeImmutable('2018-01-01'),
+            user: $leadUser,
+        );
+        $this->em->persist($lead);
+
+        $memberUser = new User($this->company, 'member@leaveflow.test', UserRole::Employee);
+        $memberUser->setSlackUserId('U0MEMBER');
+        $this->em->persist($memberUser);
+        $this->teamMember = new Employee(
+            company: $this->company,
+            fullName: 'Jane Member',
+            employeeNumber: 'EMP-MEM',
+            location: $location,
+            workSchedule: $schedule,
+            joinedAt: new \DateTimeImmutable('2020-01-01'),
+            user: $memberUser,
+        );
+        $this->em->persist($this->teamMember);
+
+        $department = new Department($this->company, 'Engineering', lead: $lead);
+        $this->em->persist($department);
+        $lead->assignToDepartment($department);
+        $this->teamMember->assignToDepartment($department);
+
+        $this->urlaub = new AbsenceType($this->company, 'Urlaub', true, true, '#3B82F6');
+        $this->em->persist($this->urlaub);
+
+        $this->em->persist(new LeaveEntitlement($this->teamMember, 2099, LeaveEntitlementType::Regular, 240.0));
+
+        $this->pending = new LeaveRequest(
+            employee: $this->teamMember,
+            absenceType: $this->urlaub,
+            startDate: new \DateTimeImmutable('2099-07-06'),
+            endDate: new \DateTimeImmutable('2099-07-07'),
+            dayType: LeaveDayType::FullDay,
+            requestedAt: new \DateTimeImmutable('2099-04-01 09:00:00'),
+        );
+        $this->pending->applyBreakdown(new LeaveBreakdown([
+            new LeaveDay(new \DateTimeImmutable('2099-07-06'), 8.0, LeaveDayStatus::Working),
+            new LeaveDay(new \DateTimeImmutable('2099-07-07'), 8.0, LeaveDayStatus::Working),
+        ]));
+        $this->em->persist($this->pending);
+
+        $this->em->flush();
+    }
+}

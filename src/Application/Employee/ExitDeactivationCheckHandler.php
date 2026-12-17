@@ -29,7 +29,7 @@ use Symfony\Component\Messenger\Attribute\AsMessageHandler;
  * employee has a non-null user. The null-safe operator (`?->`) is kept
  * because `Employee::getUser()` is typed `?User` — the PHP type system
  * cannot reflect the JOIN guarantee, so dropping `?->` would break
- * PHPStan Level 8. The call is never a no-op in practice.
+ * PHPStan level 9. The call is never a no-op in practice.
  *
  * Flush is skipped entirely when nothing needs to change, keeping the
  * DB write-free on quiet days.
