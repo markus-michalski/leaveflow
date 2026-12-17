@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Application\Notification\Teams;
 
+use App\Application\Notification\AfterFlushQueue;
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveRequest;
 use App\Domain\Event\LeaveRequestSubmittedEvent;
@@ -25,7 +26,9 @@ use Symfony\Component\Workflow\Event\CompletedEvent;
  *
  * Listens on two channels:
  *   - LeaveRequestSubmittedEvent: fired by LeaveRequestService after a new Pending request is persisted
- *   - workflow.leave_request_approval.completed: fired by the Symfony Workflow on approve/reject transitions
+ *   - workflow.leave_request_approval.completed: fired by the Symfony Workflow on approve/reject transitions.
+ *     The decision is not saved yet at that point, so the card waits in
+ *     AfterFlushQueue until the flush that saves it has succeeded.
  *
  * All errors are swallowed by TeamsNotifier — a failing webhook must never
  * block the primary workflow.
@@ -36,6 +39,7 @@ final readonly class TeamsNotificationSubscriber
         private CompanyRepository $companyRepository,
         private TeamsNotifierInterface $notifier,
         private TeamsCardBuilder $cardBuilder,
+        private AfterFlushQueue $afterFlush,
     ) {
     }
 
@@ -81,8 +85,10 @@ final readonly class TeamsNotificationSubscriber
         $decidedBy = $actor instanceof Employee ? $actor->getFullName() : '';
         $decision = 'approve' === $transitionName ? 'approved' : 'rejected';
 
-        $card = $this->cardBuilder->buildDecisionCard($request, $decision, $decidedBy);
-        $this->notifier->send($webhookUrl, $card);
+        $this->afterFlush->defer(function () use ($request, $decision, $decidedBy, $webhookUrl): void {
+            $card = $this->cardBuilder->buildDecisionCard($request, $decision, $decidedBy);
+            $this->notifier->send($webhookUrl, $card);
+        });
     }
 
     private function resolveWebhookUrl(): ?string

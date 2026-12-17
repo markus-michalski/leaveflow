@@ -111,6 +111,15 @@ final readonly class ApprovalEscalationCheckHandler
             'thresholdDays' => $company->getApprovalEscalationDays(),
         ];
 
+        // The in-app notifications, the e-mails and the escalation mark belong
+        // together. The dispatcher persists the notifications and holds the
+        // e-mails back; one flush then saves them with the mark, and only a
+        // successful flush releases the e-mails. If the flush fails (for
+        // example OptimisticLockException because an approval changed the
+        // request at the same moment) nothing is saved and nothing is sent, so
+        // the next hourly run retries the request. The EntityManager may be
+        // closed after a failed flush, so the exception aborts the batch;
+        // requests flushed earlier stay escalated.
         foreach ($admins as $admin) {
             $this->dispatcher->dispatch(
                 type: NotificationType::EscalationTriggered,
@@ -122,6 +131,7 @@ final readonly class ApprovalEscalationCheckHandler
         }
 
         $request->markEscalationNotified($now);
+        $this->entityManager->flush();
     }
 
     /**

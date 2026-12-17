@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Application\Notification\Slack;
 
+use App\Application\Notification\AfterFlushQueue;
 use App\Application\Security\EncryptionServiceInterface;
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveRequest;
@@ -26,7 +27,9 @@ use Symfony\Component\Workflow\Event\CompletedEvent;
  *
  * Listens on two channels:
  *   - LeaveRequestSubmittedEvent: posts a pending request card with Approve/Reject buttons
- *   - workflow.leave_request_approval.completed: posts a decision card + DMs the employee
+ *   - workflow.leave_request_approval.completed: posts a decision card + DMs the employee.
+ *     The decision is not saved yet at that point, so both posts wait in
+ *     AfterFlushQueue until the flush that saves it has succeeded.
  *
  * Errors are swallowed by SlackNotifier — a failing Slack integration must
  * never block the primary leave-request workflow.
@@ -38,6 +41,7 @@ final readonly class SlackNotificationSubscriber
         private SlackNotifierInterface $notifier,
         private SlackBlockBuilder $blockBuilder,
         private EncryptionServiceInterface $encryption,
+        private AfterFlushQueue $afterFlush,
     ) {
     }
 
@@ -86,11 +90,13 @@ final readonly class SlackNotificationSubscriber
         $decidedBy = $actor instanceof Employee ? $actor->getFullName() : '';
         $decision = 'approve' === $transitionName ? 'approved' : 'rejected';
 
-        $blocks = $this->blockBuilder->buildDecisionBlocks($request, $decision, $decidedBy);
-        $text = ('approved' === $decision ? 'Genehmigt' : 'Abgelehnt').": {$request->getEmployee()->getFullName()}";
-        $this->notifier->postMessage($botToken, $channelId, $blocks, $text);
+        $this->afterFlush->defer(function () use ($request, $decision, $decidedBy, $botToken, $channelId): void {
+            $blocks = $this->blockBuilder->buildDecisionBlocks($request, $decision, $decidedBy);
+            $text = ('approved' === $decision ? 'Genehmigt' : 'Abgelehnt').": {$request->getEmployee()->getFullName()}";
+            $this->notifier->postMessage($botToken, $channelId, $blocks, $text);
 
-        $this->dmEmployee($request, $decision, $botToken);
+            $this->dmEmployee($request, $decision, $botToken);
+        });
     }
 
     private function dmEmployee(LeaveRequest $request, string $decision, string $botToken): void

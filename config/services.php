@@ -14,6 +14,8 @@ declare(strict_types=1);
 use App\Application\Approval\ApprovalWorkflow;
 use App\Application\Approval\ApproverResolver;
 use App\Application\Approval\ApproverResolverInterface;
+use App\Application\Entitlement\EntitlementDeletionService;
+use App\Application\Entitlement\EntitlementDeletionServiceInterface;
 use App\Application\Notification\NotificationDispatcher;
 use App\Application\Notification\NotificationDispatcherInterface;
 use Doctrine\Migrations\DependencyFactory;
@@ -32,6 +34,7 @@ return static function (ContainerConfigurator $container): void {
     // listeners that depend on them. Single implementation each.
     $services->alias(NotificationDispatcherInterface::class, NotificationDispatcher::class);
     $services->alias(ApproverResolverInterface::class, ApproverResolver::class);
+    $services->alias(EntitlementDeletionServiceInterface::class, EntitlementDeletionService::class);
 
     // DoctrineMigrationsBundle exposes the dependency factory under a
     // service-id alias only — explicit FQCN alias so the setup

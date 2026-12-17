@@ -34,13 +34,17 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * ApprovalAuditSubscriber, so multiple notifications written during one
  * request share one transaction.
  *
+ * The e-mail leaves only after that flush has succeeded (AfterFlushQueue),
+ * so a change that is rolled back never produces a mail, whichever messenger
+ * transport is configured. A caller must therefore flush after dispatching.
+ *
  * Email subject + body are convention-based on the NotificationType:
  * - subject:  translation key 'email.{type.value}.subject' in 'notifications' domain
  * - body:     templates 'emails/notifications/{type.value}.html.twig' (+ .txt.twig)
  *
  * Each new NotificationType ships with both a translation entry and a
- * template pair. Missing template = Twig hard error at send time, which is
- * intentional — surfaces wiring gaps loudly rather than silently dropping.
+ * template pair; NotificationTemplatesTest fails when one is missing. At send
+ * time AfterFlushQueue only logs a failure, because the saved change stands.
  */
 final readonly class NotificationDispatcher implements NotificationDispatcherInterface
 {
@@ -54,6 +58,7 @@ final readonly class NotificationDispatcher implements NotificationDispatcherInt
         private NotificationPreferenceRepository $preferences,
         private TranslatorInterface $translator,
         private ClockInterface $clock,
+        private AfterFlushQueue $afterFlush,
     ) {
     }
 
@@ -107,7 +112,9 @@ final readonly class NotificationDispatcher implements NotificationDispatcherInt
                 'payload' => $payload,
             ]);
 
-        $this->mailer->send($email);
+        $this->afterFlush->defer(function () use ($email): void {
+            $this->mailer->send($email);
+        });
     }
 
     /**

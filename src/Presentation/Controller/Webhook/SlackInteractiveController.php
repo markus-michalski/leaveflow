@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Webhook;
 
-use App\Application\Approval\ApprovalWorkflow;
+use App\Application\Approval\ApprovalConflictException;
+use App\Application\Approval\ApprovalDecisionService;
 use App\Application\Approval\InvalidTransitionException;
+use App\Application\Entitlement\InsufficientEntitlementBalanceException;
 use App\Application\Input\InputValue;
 use App\Application\Leave\InsufficientLeaveBalanceException;
 use App\Application\Leave\LeaveRequestService;
@@ -29,7 +31,6 @@ use App\Domain\Enum\UserRole;
 use App\Domain\Repository\AbsenceTypeRepository;
 use App\Domain\Repository\CompanyRepository;
 use App\Domain\Repository\LeaveRequestRepository;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -57,11 +58,10 @@ final class SlackInteractiveController extends AbstractController
         private readonly EncryptionServiceInterface $encryption,
         private readonly SlackUserResolver $userResolver,
         private readonly SlackNotifierInterface $notifier,
-        private readonly ApprovalWorkflow $approvalWorkflow,
+        private readonly ApprovalDecisionService $decisions,
         private readonly LeaveRequestRepository $leaveRequestRepository,
         private readonly AbsenceTypeRepository $absenceTypeRepository,
         private readonly LeaveRequestService $leaveRequestService,
-        private readonly EntityManagerInterface $entityManager,
     ) {
     }
 
@@ -132,26 +132,18 @@ final class SlackInteractiveController extends AbstractController
             }
 
             if (!$this->isActorAuthorizedToDecide($actor, $leaveRequest)) {
-                if ('' !== $responseUrl) {
-                    $this->notifier->sendResponseUrl($responseUrl, [
-                        'replace_original' => false,
-                        'response_type' => 'ephemeral',
-                        'text' => 'Du bist nicht berechtigt, über diesen Antrag zu entscheiden.',
-                    ]);
-                }
+                $this->replyEphemeral($responseUrl, 'Du bist nicht berechtigt, über diesen Antrag zu entscheiden.');
                 continue;
             }
 
             try {
                 if ('approve' === $actionName) {
-                    $this->approvalWorkflow->approve($leaveRequest, $actor);
+                    $this->decisions->approve($leaveRequest, $actor);
                 } elseif ('reject' === $actionName) {
-                    $this->approvalWorkflow->reject($leaveRequest, $actor, self::DEFAULT_REJECT_REASON);
+                    $this->decisions->reject($leaveRequest, $actor, self::DEFAULT_REJECT_REASON);
                 } else {
                     continue;
                 }
-
-                $this->entityManager->flush();
 
                 if ('' !== $responseUrl) {
                     $statusText = 'approve' === $actionName ? 'Genehmigt ✓' : 'Abgelehnt ✗';
@@ -161,17 +153,37 @@ final class SlackInteractiveController extends AbstractController
                     ]);
                 }
             } catch (InvalidTransitionException) {
-                if ('' !== $responseUrl) {
-                    $this->notifier->sendResponseUrl($responseUrl, [
-                        'replace_original' => false,
-                        'response_type' => 'ephemeral',
-                        'text' => 'Dieser Antrag kann nicht mehr geändert werden.',
-                    ]);
-                }
+                $this->replyEphemeral($responseUrl, 'Dieser Antrag kann nicht mehr geändert werden.');
+            } catch (InsufficientEntitlementBalanceException) {
+                $this->replyEphemeral($responseUrl, 'Das Urlaubskontingent reicht für diese Genehmigung nicht aus. Der Antrag bleibt offen.');
+
+                // The transaction was rolled back and the EntityManager is
+                // closed; further actions in this payload cannot be saved.
+                break;
+            } catch (ApprovalConflictException) {
+                $this->replyEphemeral($responseUrl, 'Der Antrag wurde gerade gleichzeitig geändert. Es wurde nichts gespeichert, bitte versuche es erneut.');
+
+                // The EntityManager is closed after a conflict; further
+                // actions in this payload cannot be saved.
+                break;
             }
         }
 
         return new JsonResponse([]);
+    }
+
+    /** Answers only the person who pressed the button; the original message stays. */
+    private function replyEphemeral(string $responseUrl, string $text): void
+    {
+        if ('' === $responseUrl) {
+            return;
+        }
+
+        $this->notifier->sendResponseUrl($responseUrl, [
+            'replace_original' => false,
+            'response_type' => 'ephemeral',
+            'text' => $text,
+        ]);
     }
 
     /**

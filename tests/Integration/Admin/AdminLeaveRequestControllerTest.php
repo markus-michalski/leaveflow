@@ -235,6 +235,53 @@ final class AdminLeaveRequestControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function changingTheTypeOfARequestThatWasChangedAtTheSameTimeShowsAConflictMessage(): void
+    {
+        $sonderurlaub = new AbsenceType($this->company, 'Sonderurlaub', false, true, '#F59E0B');
+        $this->em->persist($sonderurlaub);
+        $entitlement = new LeaveEntitlement($this->employee, 2099, LeaveEntitlementType::Regular, 240.0);
+        $entitlement->consume(40.0);
+        $this->em->persist($entitlement);
+        $request = $this->createPendingRequest();
+        $this->approveInPlace($request);
+        $this->em->flush();
+        $requestId = $request->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/leave-requests/'.$requestId.'/change-type');
+        $form = $crawler->filter('form[data-testid="admin-type-change-form"]')->form();
+        $formName = $form->getName();
+
+        // A cancellation commits between page load and save.
+        $this->client->disableReboot();
+        $currentEm = self::getContainer()->get(EntityManagerInterface::class);
+        $currentEm->getEventManager()->addEventListener(\Doctrine\ORM\Events::onFlush, new class($currentEm->getConnection(), $requestId) {
+            public function __construct(private readonly \Doctrine\DBAL\Connection $connection, private readonly ?int $id)
+            {
+            }
+
+            public function onFlush(): void
+            {
+                $this->connection->executeStatement('UPDATE leave_requests SET version = version + 1 WHERE id = ?', [$this->id]);
+            }
+        });
+        $this->client->submit($form, [
+            $formName.'[newType]' => (string) $sonderurlaub->getId(),
+            $formName.'[reason]' => 'Bereavement leave should not deduct vacation.',
+        ]);
+
+        self::assertResponseRedirects('/admin/leave-requests/'.$requestId);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'gleichzeitig geändert');
+
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveRequest::class, $requestId);
+        self::assertNotNull($reloaded);
+        self::assertSame('Urlaub', $reloaded->getAbsenceType()->getName());
+        self::assertCount(0, $this->em->getRepository(Notification::class)->findBy(['type' => NotificationType::AdminTypeChange]));
+    }
+
+    #[Test]
     public function changeTypeRedirectsForNonApprovedRequestWithFlash(): void
     {
         $sonderurlaub = new AbsenceType($this->company, 'Sonderurlaub', false, true, '#F59E0B');

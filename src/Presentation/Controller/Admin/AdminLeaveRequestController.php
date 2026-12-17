@@ -23,6 +23,7 @@ use App\Domain\Repository\EmployeeRepository;
 use App\Domain\Repository\LeaveRequestRepository;
 use App\Presentation\Form\LeaveRequestTypeChangeFormType;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\OptimisticLockException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\HttpFoundation\Request;
@@ -126,6 +127,12 @@ final class AdminLeaveRequestController extends AbstractController
                     $this->resolveAdminEmployee($company),
                 );
                 $this->entityManager->flush();
+            } catch (OptimisticLockException) {
+                // Someone else changed the request or an entitlement at the
+                // same time; the EntityManager is closed, so leave the form.
+                $this->addFlash('error', $this->translator->trans('admin.leave_requests.type_change.error.conflict'));
+
+                return $this->redirectToRoute('app_admin_leave_request_show', ['id' => $id]);
             } catch (\DomainException $e) {
                 $message = str_contains($e->getMessage(), 'Insufficient')
                     ? $this->translator->trans('admin.leave_requests.type_change.error.overdraft')

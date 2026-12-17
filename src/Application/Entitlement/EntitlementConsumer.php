@@ -38,7 +38,7 @@ final readonly class EntitlementConsumer
      * @param list<LeaveEntitlement> $entitlements
      *
      * @throws \InvalidArgumentException when hours is negative
-     * @throws \DomainException when the aggregated available balance is insufficient
+     * @throws InsufficientEntitlementBalanceException when the aggregated available balance is insufficient
      */
     public function consume(array $entitlements, float $hours, \DateTimeImmutable $asOf): void
     {
@@ -56,7 +56,7 @@ final readonly class EntitlementConsumer
         ));
 
         if ($totalAvailable + self::BALANCE_EPSILON < $hours) {
-            throw new \DomainException(\sprintf('Insufficient entitlement balance: requested %.2fh, available %.2fh.', $hours, $totalAvailable));
+            throw new InsufficientEntitlementBalanceException($hours, $totalAvailable);
         }
 
         $remaining = $hours;
@@ -82,7 +82,7 @@ final readonly class EntitlementConsumer
      * @param list<LeaveEntitlement> $entitlements
      *
      * @throws \InvalidArgumentException when hours is negative
-     * @throws \DomainException when the aggregated consumed balance is less than the release amount
+     * @throws EntitlementReleaseException when the aggregated consumed balance is less than the release amount
      */
     public function release(array $entitlements, float $hours): void
     {
@@ -100,7 +100,7 @@ final readonly class EntitlementConsumer
         ));
 
         if ($totalConsumed + self::BALANCE_EPSILON < $hours) {
-            throw new \DomainException(\sprintf('Cannot release %.2fh: only %.2fh have been consumed across entitlements.', $hours, $totalConsumed));
+            throw new EntitlementReleaseException($hours, $totalConsumed);
         }
 
         $remaining = $hours;

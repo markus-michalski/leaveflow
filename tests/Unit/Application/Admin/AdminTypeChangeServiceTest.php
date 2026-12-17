@@ -125,10 +125,14 @@ final class AdminTypeChangeServiceTest extends TestCase
             ->with(
                 NotificationType::AdminTypeChange,
                 $this->erikUser,
-                self::callback(static fn (array $payload): bool => 'Urlaub' === $payload['oldTypeName']
-                        && 'Sonderurlaub' === $payload['newTypeName']
-                        && 'Falsch klassifiziert.' === $payload['reason']
-                        && 'Anna Admin' === $payload['adminName']),
+                [
+                    'oldTypeName' => 'Urlaub',
+                    'newTypeName' => 'Sonderurlaub',
+                    'startDate' => '06.07.2026',
+                    'endDate' => '10.07.2026',
+                    'adminName' => 'Anna Admin',
+                    'reason' => 'Falsch klassifiziert.',
+                ],
                 'leave_request',
                 null,  // request id is null in unit test (no DB)
             );

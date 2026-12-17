@@ -13,7 +13,8 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\My;
 
-use App\Application\Approval\ApprovalWorkflow;
+use App\Application\Approval\ApprovalConflictException;
+use App\Application\Approval\ApprovalDecisionService;
 use App\Application\Approval\CancellationNotAllowedException;
 use App\Application\Approval\InvalidTransitionException;
 use App\Application\Calendar\BlackoutPeriodViolationException;
@@ -32,7 +33,6 @@ use App\Domain\Repository\EmployeeRepository;
 use App\Domain\Repository\LeaveRequestAuditEntryRepository;
 use App\Domain\Repository\LeaveRequestRepository;
 use App\Presentation\Form\LeaveRequestFormType;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Form\FormError;
@@ -51,9 +51,8 @@ final class MyLeaveRequestController extends AbstractController
         private readonly LeaveRequestRepository $leaveRequestRepository,
         private readonly LeaveRequestAuditEntryRepository $auditRepository,
         private readonly LeaveRequestService $service,
-        private readonly ApprovalWorkflow $approvalWorkflow,
+        private readonly ApprovalDecisionService $decisions,
         private readonly ClockInterface $clock,
-        private readonly EntityManagerInterface $entityManager,
         private readonly TranslatorInterface $translator,
         private readonly TeamCapacityQuery $teamCapacityQuery,
     ) {
@@ -272,11 +271,12 @@ final class MyLeaveRequestController extends AbstractController
         }
 
         try {
-            $this->approvalWorkflow->cancelDirect($leaveRequest, $employee);
-            $this->entityManager->flush();
+            $this->decisions->cancelDirect($leaveRequest, $employee);
             $this->addFlash('success', $this->translator->trans('my.leave_requests.flash.cancelled'));
         } catch (InvalidTransitionException) {
             $this->addFlash('error', $this->translator->trans('my.leave_requests.error.cancel_not_allowed'));
+        } catch (ApprovalConflictException) {
+            $this->addFlash('error', $this->translator->trans('my.leave_requests.error.conflict'));
         }
 
         return $this->redirectToRoute('app_my_leave_request_show', ['id' => $id]);
@@ -300,13 +300,14 @@ final class MyLeaveRequestController extends AbstractController
         }
 
         try {
-            $this->approvalWorkflow->requestCancel($leaveRequest, $employee);
-            $this->entityManager->flush();
+            $this->decisions->requestCancel($leaveRequest, $employee);
             $this->addFlash('success', $this->translator->trans('my.leave_requests.flash.cancel_requested'));
         } catch (CancellationNotAllowedException) {
             $this->addFlash('error', $this->translator->trans('my.leave_requests.error.request_cancel_too_late'));
         } catch (InvalidTransitionException) {
             $this->addFlash('error', $this->translator->trans('my.leave_requests.error.request_cancel_not_allowed'));
+        } catch (ApprovalConflictException) {
+            $this->addFlash('error', $this->translator->trans('my.leave_requests.error.conflict'));
         }
 
         return $this->redirectToRoute('app_my_leave_request_show', ['id' => $id]);

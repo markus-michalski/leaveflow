@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Approval\ApprovalConflictException;
+use App\Application\Entitlement\EntitlementDeletionServiceInterface;
 use App\Application\Input\InputValue;
 use App\Domain\Calculator\ProRataEntitlementCalculator;
 use App\Domain\Entity\Company;
@@ -30,6 +32,7 @@ use App\Presentation\Form\LeaveEntitlementFormType;
 use App\Presentation\Form\LeaveEntitlementGrantedHoursFormType;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\OptimisticLockException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Form\FormError;
@@ -52,6 +55,7 @@ final class AdminEntitlementController extends AbstractController
         private readonly TranslatorInterface $translator,
         private readonly ClockInterface $clock,
         private readonly ProRataEntitlementCalculator $proRataCalculator,
+        private readonly EntitlementDeletionServiceInterface $deletion,
     ) {
     }
 
@@ -281,6 +285,10 @@ final class AdminEntitlementController extends AbstractController
                     reason: $reason,
                 ));
                 $this->entityManager->flush();
+            } catch (OptimisticLockException) {
+                $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.conflict'));
+
+                return $this->redirectToRoute('app_admin_entitlement_index');
             } catch (\InvalidArgumentException $e) {
                 // Defense in depth: form-level validation should have caught
                 // this. Surface as form error if the entity guard still fires.
@@ -347,6 +355,10 @@ final class AdminEntitlementController extends AbstractController
                     reason: $reason,
                 ));
                 $this->entityManager->flush();
+            } catch (OptimisticLockException) {
+                $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.conflict'));
+
+                return $this->redirectToRoute('app_admin_entitlement_index', ['year' => $entry->getYear()]);
             } catch (\InvalidArgumentException|\DomainException $e) {
                 $form->get('hoursGranted')->addError(new FormError($e->getMessage()));
 
@@ -386,21 +398,22 @@ final class AdminEntitlementController extends AbstractController
             throw $this->createAccessDeniedException();
         }
 
-        // Hard guard: deleting an entitlement that already booked hours would
-        // leave LeaveRequest.hoursUsed orphaned and silently corrupt balances.
-        // Force the admin to first reverse approvals (cancel + confirm_cancel)
-        // before the entitlement can go.
-        if ($entry->getHoursUsed() > 0) {
-            $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.delete_blocked', [
-                '%hoursUsed%' => number_format($entry->getHoursUsed(), 2, ',', '.'),
-            ]));
+        $year = $entry->getYear();
+        try {
+            $hoursUsed = $this->deletion->deleteIfUnused($entry);
+        } catch (ApprovalConflictException) {
+            $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.conflict'));
 
-            return $this->redirectToRoute('app_admin_entitlement_index', ['year' => $entry->getYear()]);
+            return $this->redirectToRoute('app_admin_entitlement_index', ['year' => $year]);
         }
 
-        $year = $entry->getYear();
-        $this->entityManager->remove($entry);
-        $this->entityManager->flush();
+        if ($hoursUsed > 0) {
+            $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.delete_blocked', [
+                '%hoursUsed%' => number_format($hoursUsed, 2, ',', '.'),
+            ]));
+
+            return $this->redirectToRoute('app_admin_entitlement_index', ['year' => $year]);
+        }
 
         $this->addFlash('success', $this->translator->trans('admin.entitlements.flash.deleted'));
 

@@ -142,11 +142,13 @@ final class ApprovalNotificationSubscriberTest extends TestCase
             ->with(
                 type: NotificationType::ApprovalDecided,
                 recipient: $this->employeeUser,
-                payload: self::callback(static fn (array $p): bool => 'approved' === $p['decision']
-                        && 'Maya Manager' === $p['approverName']
-                        && 'Urlaub' === $p['absenceTypeName']
-                        && '06.07.2026' === $p['startDate']
-                        && '10.07.2026' === $p['endDate']),
+                payload: [
+                    'decision' => 'approved',
+                    'approverName' => 'Maya Manager',
+                    'absenceTypeName' => 'Urlaub',
+                    'startDate' => '06.07.2026',
+                    'endDate' => '10.07.2026',
+                ],
                 relatedEntityType: LeaveRequest::class,
                 relatedEntityId: self::anything(),
             );
@@ -163,8 +165,14 @@ final class ApprovalNotificationSubscriberTest extends TestCase
             ->with(
                 type: NotificationType::ApprovalDecided,
                 recipient: $this->employeeUser,
-                payload: self::callback(static fn (array $p): bool => 'rejected' === $p['decision']
-                        && 'Teambesetzung im Zeitraum' === $p['reason']),
+                payload: [
+                    'decision' => 'rejected',
+                    'approverName' => 'Maya Manager',
+                    'absenceTypeName' => 'Urlaub',
+                    'startDate' => '06.07.2026',
+                    'endDate' => '10.07.2026',
+                    'reason' => 'Teambesetzung im Zeitraum',
+                ],
                 relatedEntityType: LeaveRequest::class,
                 relatedEntityId: self::anything(),
             );
@@ -192,8 +200,12 @@ final class ApprovalNotificationSubscriberTest extends TestCase
             ->with(
                 type: NotificationType::CancelRequested,
                 recipient: $this->approverUser,
-                payload: self::callback(static fn (array $p): bool => 'Jane Doe' === $p['employeeName']
-                        && 'Urlaub' === $p['absenceTypeName']),
+                payload: [
+                    'employeeName' => 'Jane Doe',
+                    'absenceTypeName' => 'Urlaub',
+                    'startDate' => '06.07.2026',
+                    'endDate' => '10.07.2026',
+                ],
                 relatedEntityType: LeaveRequest::class,
                 relatedEntityId: self::anything(),
             );
@@ -210,8 +222,13 @@ final class ApprovalNotificationSubscriberTest extends TestCase
             ->with(
                 type: NotificationType::CancelDecided,
                 recipient: $this->employeeUser,
-                payload: self::callback(static fn (array $p): bool => 'confirmed' === $p['decision']
-                        && 'Maya Manager' === $p['approverName']),
+                payload: [
+                    'decision' => 'confirmed',
+                    'approverName' => 'Maya Manager',
+                    'absenceTypeName' => 'Urlaub',
+                    'startDate' => '06.07.2026',
+                    'endDate' => '10.07.2026',
+                ],
                 relatedEntityType: LeaveRequest::class,
                 relatedEntityId: self::anything(),
             );
@@ -228,8 +245,14 @@ final class ApprovalNotificationSubscriberTest extends TestCase
             ->with(
                 type: NotificationType::CancelDecided,
                 recipient: $this->employeeUser,
-                payload: self::callback(static fn (array $p): bool => 'denied' === $p['decision']
-                        && 'noch in Planung beim Kunden' === $p['reason']),
+                payload: [
+                    'decision' => 'denied',
+                    'approverName' => 'Maya Manager',
+                    'absenceTypeName' => 'Urlaub',
+                    'startDate' => '06.07.2026',
+                    'endDate' => '10.07.2026',
+                    'reason' => 'noch in Planung beim Kunden',
+                ],
                 relatedEntityType: LeaveRequest::class,
                 relatedEntityId: self::anything(),
             );
@@ -259,8 +282,12 @@ final class ApprovalNotificationSubscriberTest extends TestCase
             ->with(
                 type: NotificationType::RequestWithdrawn,
                 recipient: $this->approverUser,
-                payload: self::callback(static fn (array $p): bool => 'Jane Doe' === $p['employeeName']
-                        && 'Urlaub' === $p['absenceTypeName']),
+                payload: [
+                    'employeeName' => 'Jane Doe',
+                    'absenceTypeName' => 'Urlaub',
+                    'startDate' => '06.07.2026',
+                    'endDate' => '10.07.2026',
+                ],
                 relatedEntityType: LeaveRequest::class,
                 relatedEntityId: self::anything(),
             );

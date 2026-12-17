@@ -30,6 +30,7 @@ use App\Domain\Enum\Weekday;
 use App\Domain\ValueObject\LeaveBreakdown;
 use App\Domain\ValueObject\LeaveDay;
 use App\Domain\ValueObject\WorkSchedule;
+use App\Tests\Support\VersionBumpOnFlush;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -135,6 +136,188 @@ final class ManagerApprovalControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function approvalWithInsufficientBalanceShowsAnErrorAndNotifiesNobody(): void
+    {
+        // Only 16h left, the request needs 40h.
+        $this->em->persist(new \App\Domain\Entity\LeaveEntitlement(
+            $this->teamMember,
+            2099,
+            \App\Domain\Enum\LeaveEntitlementType::Regular,
+            16.0,
+        ));
+        $this->em->flush();
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+        $requestId = $request->getId();
+
+        $this->loginAs('lead@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$requestId);
+        $form = $crawler->filter('form[action="/manager/approvals/'.$requestId.'/approve"]')->form();
+        $this->client->submit($form);
+
+        self::assertResponseRedirects('/manager/approvals');
+        self::assertEmailCount(0);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Das Urlaubskontingent reicht für diese Genehmigung nicht aus.');
+
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveRequest::class, $requestId);
+        self::assertNotNull($reloaded);
+        self::assertSame(LeaveRequestStatus::Pending, $reloaded->getStatus());
+        self::assertCount(0, $this->em->getRepository(\App\Domain\Entity\Notification::class)->findAll());
+        self::assertCount(0, $this->em->getRepository(LeaveRequestAuditEntry::class)->findAll());
+    }
+
+    #[Test]
+    public function approvalAnnouncesTheDecisionToTeamsAfterTheCommit(): void
+    {
+        $this->company->enableTeams();
+        $this->company->setTeamsWebhookUrl('https://outlook.office.com/webhook/test');
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+        $requestId = $request->getId();
+
+        $connection = $this->em->getConnection();
+        $levelBefore = $connection->getTransactionNestingLevel();
+        $levelAtSend = null;
+        $statusAtSend = null;
+        $teams = $this->createMock(\App\Application\Notification\Teams\TeamsNotifierInterface::class);
+        $teams->expects(self::once())->method('send')->willReturnCallback(
+            static function () use ($connection, $requestId, &$levelAtSend, &$statusAtSend): void {
+                $levelAtSend = $connection->getTransactionNestingLevel();
+                $statusAtSend = $connection->fetchOne('SELECT status FROM leave_requests WHERE id = ?', [$requestId]);
+            },
+        );
+        $this->client->disableReboot();
+        self::getContainer()->set(\App\Application\Notification\Teams\TeamsNotifierInterface::class, $teams);
+
+        $this->loginAs('lead@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$requestId);
+        $form = $crawler->filter('form[action="/manager/approvals/'.$requestId.'/approve"]')->form();
+        $this->client->submit($form);
+
+        self::assertResponseRedirects('/manager/approvals');
+        self::assertSame('approved', $statusAtSend, 'The decision must be saved before it is announced.');
+        self::assertSame($levelBefore, $levelAtSend, 'The decision must be committed before it is announced.');
+    }
+
+    #[Test]
+    public function approvalSendsTheDecisionMailToTheEmployee(): void
+    {
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+
+        $this->loginAs('lead@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$request->getId());
+        $form = $crawler->filter('form[action="/manager/approvals/'.$request->getId().'/approve"]')->form();
+        $this->client->submit($form);
+
+        self::assertResponseRedirects('/manager/approvals');
+        self::assertEmailCount(1);
+    }
+
+    #[Test]
+    public function aVersionConflictShowsAConflictMessageAndSendsNoMail(): void
+    {
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+        $requestId = $request->getId();
+        $entitlement = $this->em->getRepository(\App\Domain\Entity\LeaveEntitlement::class)
+            ->findOneBy(['employee' => $this->teamMember, 'year' => 2099]);
+        self::assertNotNull($entitlement);
+
+        $this->loginAs('lead@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$requestId);
+        $form = $crawler->filter('form[action="/manager/approvals/'.$requestId.'/approve"]')->form();
+
+        // Another process books on the entitlement while this decision runs.
+        $connection = $this->em->getConnection();
+        $entitlementId = $entitlement->getId();
+        $this->client->disableReboot();
+        // The client rebooted the kernel for the GET above: use its current EntityManager.
+        $currentEm = self::getContainer()->get(EntityManagerInterface::class);
+        $currentEm->getEventManager()->addEventListener(\Doctrine\ORM\Events::onFlush, new class($connection, $entitlementId) {
+            public function __construct(private readonly \Doctrine\DBAL\Connection $connection, private readonly ?int $id)
+            {
+            }
+
+            public function onFlush(): void
+            {
+                $this->connection->executeStatement('UPDATE leave_entitlements SET version = version + 1 WHERE id = ?', [$this->id]);
+            }
+        });
+        $this->client->submit($form);
+
+        self::assertResponseRedirects('/manager/approvals');
+        self::assertEmailCount(0);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'gleichzeitig geändert');
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveRequest::class, $requestId);
+        self::assertNotNull($reloaded);
+        self::assertSame(LeaveRequestStatus::Pending, $reloaded->getStatus());
+    }
+
+    #[Test]
+    public function leadCanConfirmACancellationAndTheHoursComeBack(): void
+    {
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+        $workflow = self::getContainer()->get(\App\Application\Approval\ApprovalWorkflow::class);
+        $workflow->approve($request, $this->leadEmployee);
+        $workflow->requestCancel($request, $this->teamMember);
+        $this->em->flush();
+        $requestId = $request->getId();
+
+        $this->loginAs('lead@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$requestId);
+        $form = $crawler->filter('form[action="/manager/approvals/'.$requestId.'/confirm-cancel"]')->form();
+        $this->client->submit($form);
+
+        self::assertResponseRedirects('/manager/approvals');
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveRequest::class, $requestId);
+        self::assertNotNull($reloaded);
+        self::assertSame(LeaveRequestStatus::Cancelled, $reloaded->getStatus());
+        $hoursUsed = $this->em->getConnection()->fetchOne(
+            'SELECT hours_used FROM leave_entitlements WHERE employee_id = ? AND year = 2099',
+            [$this->teamMember->getId()],
+        );
+        self::assertIsNumeric($hoursUsed);
+        self::assertSame(0.0, (float) $hoursUsed);
+    }
+
+    #[Test]
+    public function confirmingACancellationThatCannotBeBookedBackShowsAnErrorAndKeepsItOpen(): void
+    {
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+        $workflow = self::getContainer()->get(\App\Application\Approval\ApprovalWorkflow::class);
+        $workflow->approve($request, $this->leadEmployee);
+        $workflow->requestCancel($request, $this->teamMember);
+        $this->em->flush();
+        $requestId = $request->getId();
+        // An admin lowered the booked hours in the meantime.
+        $this->em->getConnection()->executeStatement(
+            'UPDATE leave_entitlements SET hours_used = 0 WHERE employee_id = ? AND year = 2099',
+            [$this->teamMember->getId()],
+        );
+
+        $this->loginAs('lead@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$requestId);
+        $form = $crawler->filter('form[action="/manager/approvals/'.$requestId.'/confirm-cancel"]')->form();
+        $this->client->submit($form);
+
+        self::assertResponseRedirects('/manager/approvals');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'lassen sich nicht zurückbuchen');
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveRequest::class, $requestId);
+        self::assertNotNull($reloaded);
+        self::assertSame(LeaveRequestStatus::CancelRequested, $reloaded->getStatus());
+    }
+
+    #[Test]
     public function leadCanRejectWithReason(): void
     {
         $request = $this->storeRequest($this->teamMember);
@@ -159,6 +342,86 @@ final class ManagerApprovalControllerTest extends WebTestCase
         $entry = $this->em->getRepository(LeaveRequestAuditEntry::class)->findOneBy(['transition' => 'reject']);
         self::assertNotNull($entry);
         self::assertSame('Teambesetzung im Zeitraum kritisch', $entry->getReason());
+    }
+
+    #[Test]
+    public function rejectingARequestThatWasChangedAtTheSameTimeShowsAConflictMessage(): void
+    {
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+        $requestId = $request->getId();
+
+        $this->loginAs('lead@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$requestId);
+        $form = $crawler->filter('form[data-testid="reject-form"]')->form();
+
+        $this->client->disableReboot();
+        VersionBumpOnFlush::install(self::getContainer()->get(EntityManagerInterface::class), 'leave_requests', (int) $requestId);
+        $this->client->submit($form, [$form->getName().'[reason]' => 'Teambesetzung im Zeitraum kritisch']);
+
+        self::assertResponseRedirects('/manager/approvals');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'gleichzeitig geändert');
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveRequest::class, $requestId);
+        self::assertNotNull($reloaded);
+        self::assertSame(LeaveRequestStatus::Pending, $reloaded->getStatus());
+    }
+
+    #[Test]
+    public function confirmingACancellationThatWasChangedAtTheSameTimeShowsAConflictMessage(): void
+    {
+        $requestId = $this->storeCancelRequestedRequest();
+
+        $this->loginAs('lead@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$requestId);
+        $form = $crawler->filter('form[action="/manager/approvals/'.$requestId.'/confirm-cancel"]')->form();
+
+        $this->client->disableReboot();
+        VersionBumpOnFlush::install(self::getContainer()->get(EntityManagerInterface::class), 'leave_requests', $requestId);
+        $this->client->submit($form);
+
+        self::assertResponseRedirects('/manager/approvals');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'gleichzeitig geändert');
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveRequest::class, $requestId);
+        self::assertNotNull($reloaded);
+        self::assertSame(LeaveRequestStatus::CancelRequested, $reloaded->getStatus());
+    }
+
+    #[Test]
+    public function denyingACancellationThatWasChangedAtTheSameTimeShowsAConflictMessage(): void
+    {
+        $requestId = $this->storeCancelRequestedRequest();
+
+        $this->loginAs('lead@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$requestId);
+        $form = $crawler->filter('form[data-testid="deny-cancel-form"]')->form();
+
+        $this->client->disableReboot();
+        VersionBumpOnFlush::install(self::getContainer()->get(EntityManagerInterface::class), 'leave_requests', $requestId);
+        $this->client->submit($form, [$form->getName().'[reason]' => 'Projektphase, Urlaub bleibt bestehen']);
+
+        self::assertResponseRedirects('/manager/approvals');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'gleichzeitig geändert');
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveRequest::class, $requestId);
+        self::assertNotNull($reloaded);
+        self::assertSame(LeaveRequestStatus::CancelRequested, $reloaded->getStatus());
+    }
+
+    private function storeCancelRequestedRequest(): int
+    {
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+        $workflow = self::getContainer()->get(\App\Application\Approval\ApprovalWorkflow::class);
+        $workflow->approve($request, $this->leadEmployee);
+        $workflow->requestCancel($request, $this->teamMember);
+        $this->em->flush();
+
+        return (int) $request->getId();
     }
 
     #[Test]

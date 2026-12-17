@@ -15,10 +15,12 @@ namespace App\Infrastructure\Scheduler;
 
 use App\Application\Employee\ExitDeactivationCheckMessage;
 use App\Application\Entitlement\YearTransitionMessage;
+use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Scheduler\Attribute\AsSchedule;
 use Symfony\Component\Scheduler\RecurringMessage;
 use Symfony\Component\Scheduler\Schedule;
 use Symfony\Component\Scheduler\ScheduleProviderInterface;
+use Symfony\Contracts\Cache\CacheInterface;
 
 /**
  * Maintenance crons — non-notification scheduled jobs (#35 phase 1).
@@ -36,13 +38,29 @@ use Symfony\Component\Scheduler\ScheduleProviderInterface;
  *   been reached and deactivates their user accounts (#81, #82).
  *
  * Worker: `php bin/console messenger:consume scheduler_maintenance`.
+ *
+ * Stateful and locked: the last run is kept in the cache, so a worker that
+ * starts after a due time (restart, short outage) still runs the
+ * missed job once; the lock lets only one worker at a time generate
+ * messages, so parallel workers do not run a job twice.
  */
 #[AsSchedule('maintenance')]
 final class MaintenanceSchedule implements ScheduleProviderInterface
 {
+    private ?Schedule $schedule = null;
+
+    public function __construct(
+        private readonly CacheInterface $cache,
+        private readonly LockFactory $lockFactory,
+    ) {
+    }
+
     public function getSchedule(): Schedule
     {
-        return (new Schedule())
+        return $this->schedule ??= (new Schedule())
+            ->stateful($this->cache)
+            ->lock($this->lockFactory->createLock('scheduler_maintenance'))
+            ->processOnlyLastMissedRun(true)
             ->add(
                 // Minute=0, Hour=1, Day-of-month=1, Month=1, Day-of-week=*
                 // → "January 1st at 01:00 every year".

@@ -1,16 +1,20 @@
 # LeaveFlow scheduler worker — notifications transport
 #
-# Drives entitlement-expiry-check (daily 03:00) and
-# approval-escalation-check (hourly).
+# Drives entitlement-expiry-check (daily 03:00),
+# approval-escalation-check (hourly) and illness-alert-check (daily 06:00).
+#
+# Long-running worker: it exits after an hour (or when it reaches the memory
+# limit) and systemd starts a fresh one right away. The schedule keeps its
+# last run in the cache, so a job that fell due during the restart still
+# runs, and its lock keeps a second worker from running the same job.
 #
 # Install:
 #   sudo cp leaveflow-scheduler-notifications.service /etc/systemd/system/
-#   sudo cp leaveflow-scheduler-notifications.timer /etc/systemd/system/
 #   sudo systemctl daemon-reload
-#   sudo systemctl enable --now leaveflow-scheduler-notifications.timer
+#   sudo systemctl enable --now leaveflow-scheduler-notifications.service
 #
 # Monitor:
-#   systemctl list-timers leaveflow-*
+#   systemctl status leaveflow-scheduler-notifications.service
 #   journalctl -u leaveflow-scheduler-notifications.service --since '1 hour ago'
 
 [Unit]
@@ -18,11 +22,17 @@ Description=LeaveFlow scheduler worker (notifications)
 After=mariadb.service
 
 [Service]
-Type=oneshot
+Type=simple
 WorkingDirectory=/var/www/leaveflow
-ExecStart=/usr/bin/php bin/console messenger:consume scheduler_notifications --time-limit=60 --memory-limit=128M
+ExecStart=/usr/bin/php bin/console messenger:consume scheduler_notifications --time-limit=3600 --memory-limit=128M
 User=www-data
 Group=www-data
+Restart=always
+RestartSec=5
+# Lock file next to the app, not in the (private) /tmp of this unit, so that a
+# worker started by hand or by cron sees the same lock (set the same LOCK_DSN
+# in .env.local for workers started outside this unit).
+Environment=LOCK_DSN=flock:///var/www/leaveflow/var/lock
 
 # Hardening
 ProtectSystem=strict
@@ -30,3 +40,6 @@ ProtectHome=true
 PrivateTmp=true
 NoNewPrivileges=true
 ReadWritePaths=/var/www/leaveflow/var
+
+[Install]
+WantedBy=multi-user.target

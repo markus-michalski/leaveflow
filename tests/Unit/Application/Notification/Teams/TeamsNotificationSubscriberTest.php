@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Application\Notification\Teams;
 
+use App\Application\Notification\AfterFlushQueue;
 use App\Application\Notification\Teams\TeamsCardBuilder;
 use App\Application\Notification\Teams\TeamsNotificationSubscriber;
 use App\Application\Notification\Teams\TeamsNotifierInterface;
@@ -28,6 +29,7 @@ use App\Domain\Enum\UserRole;
 use App\Domain\Event\LeaveRequestSubmittedEvent;
 use App\Domain\Repository\CompanyRepository;
 use App\Domain\ValueObject\WorkSchedule;
+use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -44,9 +46,11 @@ class TeamsNotificationSubscriberTest extends TestCase
     private TeamsNotifierInterface&MockObject $notifier;
     private LeaveRequest $request;
     private Company $company;
+    private AfterFlushQueue $afterFlush;
 
     protected function setUp(): void
     {
+        $this->afterFlush = new AfterFlushQueue();
         $this->companyRepository = $this->createStub(CompanyRepository::class);
         $this->notifier = $this->createMock(TeamsNotifierInterface::class);
 
@@ -90,6 +94,7 @@ class TeamsNotificationSubscriberTest extends TestCase
             $this->companyRepository,
             $this->notifier,
             new TeamsCardBuilder(),
+            $this->afterFlush,
         );
     }
 
@@ -148,6 +153,56 @@ class TeamsNotificationSubscriberTest extends TestCase
         );
 
         $this->makeSubscriber()->onWorkflowCompleted($event);
+        $this->afterFlush->release();
+    }
+
+    #[Test]
+    #[AllowMockObjectsWithoutExpectations]
+    public function decisionCardWaitsForTheFlush(): void
+    {
+        $this->company->enableTeams();
+        $this->company->setTeamsWebhookUrl('https://outlook.office.com/webhook/test');
+        $this->companyRepository->method('findOneBy')->willReturn($this->company);
+
+        /** @var \ArrayObject<int, bool> $sent */
+        $sent = new \ArrayObject();
+        $this->notifier->method('send')->willReturnCallback(static function () use ($sent): void {
+            $sent[] = true;
+        });
+
+        $this->makeSubscriber()->onWorkflowCompleted($this->approvedEvent());
+        self::assertCount(0, $sent, 'The card must not leave before the change is saved.');
+
+        $this->afterFlush->release();
+        self::assertCount(1, $sent);
+    }
+
+    #[Test]
+    #[AllowMockObjectsWithoutExpectations]
+    public function decisionCardIsDroppedWhenTheFlushFails(): void
+    {
+        $this->company->enableTeams();
+        $this->company->setTeamsWebhookUrl('https://outlook.office.com/webhook/test');
+        $this->companyRepository->method('findOneBy')->willReturn($this->company);
+
+        $this->notifier->expects($this->never())->method('send');
+
+        $this->makeSubscriber()->onWorkflowCompleted($this->approvedEvent());
+        // A failed transaction closes (and so clears) the EntityManager.
+        $this->afterFlush->discard();
+        $this->afterFlush->release();
+    }
+
+    /** @return CompletedEvent<LeaveRequest> */
+    private function approvedEvent(): CompletedEvent
+    {
+        return new CompletedEvent(
+            subject: $this->request,
+            marking: new Marking(['approved' => 1]),
+            transition: new Transition('approve', 'pending', 'approved'),
+            workflow: null,
+            context: [],
+        );
     }
 
     #[Test]
@@ -168,6 +223,7 @@ class TeamsNotificationSubscriberTest extends TestCase
         );
 
         $this->makeSubscriber()->onWorkflowCompleted($event);
+        $this->afterFlush->release();
     }
 
     #[Test]
@@ -188,6 +244,7 @@ class TeamsNotificationSubscriberTest extends TestCase
         );
 
         $this->makeSubscriber()->onWorkflowCompleted($event);
+        $this->afterFlush->release();
     }
 
     #[Test]
@@ -208,6 +265,7 @@ class TeamsNotificationSubscriberTest extends TestCase
         );
         // @phpstan-ignore argument.type (intentional stdClass subject to test guard branch)
         $this->makeSubscriber()->onWorkflowCompleted($event);
+        $this->afterFlush->release();
     }
 
     #[Test]

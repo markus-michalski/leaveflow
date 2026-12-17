@@ -57,6 +57,14 @@ class LeaveRequest
     private float $totalHours = 0.0;
 
     /**
+     * Optimistic-lock version: a flush over a row another request changed in
+     * the meantime fails instead of overwriting it.
+     */
+    #[ORM\Version]
+    #[ORM\Column(name: 'version', type: Types::INTEGER, options: ['default' => 1])]
+    private int $version = 1;
+
+    /**
      * Idempotency timestamp for the EscalationTriggered notification.
      * Set the first time the scheduler decides this Pending request has
      * exceeded its company's approvalEscalationDays threshold; null

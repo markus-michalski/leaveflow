@@ -582,6 +582,7 @@ admin:
             expiry_updated: "Expiry has been updated."
             duplicate: "This employee already has an entry for the same year and type."
             no_change: "No changes were made."
+            conflict: "The entry was changed at the same time. Nothing was saved, please try again."
         audit:
             title: "Change history"
             empty: "No overrides recorded yet — the audit trail starts with the first edit."
@@ -885,6 +886,7 @@ admin:
                 only_approved: "Reclassification is only available for approved requests."
                 same_type: "Selected type matches the current one — nothing to change."
                 overdraft: "This change would overdraw the leave balance. Check the balance first."
+                conflict: "The request or the leave entitlement was changed at the same time. Nothing was saved, please try again."
     ldap_filter:
         error:
             no_placeholder: "The filter must contain the {username} placeholder exactly once."
@@ -1162,6 +1164,7 @@ my:
             cancel_not_allowed: "This request cannot be cancelled. Approved requests require a separate cancellation flow via the admin."
             request_cancel_too_late: "The leave has already started. Please contact your administrator."
             request_cancel_not_allowed: "Cancellation cannot be requested for this leave."
+            conflict: "The request was changed at the same time. Nothing was saved, please try again."
 weekday:
     monday: Monday
     tuesday: Tuesday
@@ -1224,7 +1227,9 @@ manager:
             cancel_confirmed: Cancellation for %name% confirmed.
             cancel_denied: Cancellation for %name% denied.
             invalid_transition: This transition is no longer valid — the request has been updated elsewhere.
-            cancellation_not_allowed: Cancellation is no longer allowed for this request.
+            conflict: The request or the leave entitlement was changed at the same time. Nothing was saved, please try again.
+            insufficient_balance: The leave entitlement does not cover this approval. The request stays open.
+            release_failed: The booked hours cannot be given back because the leave entitlement holds fewer booked hours. Please check the entitlement. The cancellation stays open.
 team:
     calendar:
         title: Team calendar
