@@ -23,6 +23,7 @@ use App\Domain\Repository\CompanyRepository;
 use App\Domain\Repository\UserRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
@@ -200,6 +201,43 @@ final class EntraUserResolverTest extends TestCase
 
         $this->expectException(CustomUserMessageAuthenticationException::class);
         $this->makeResolver()->resolve($this->makeAzureUser('oid-x', null, upn: null));
+    }
+
+    /**
+     * @return iterable<string, array{string|null}>
+     */
+    public static function missingAccountIds(): iterable
+    {
+        yield 'null' => [null];
+        yield 'empty' => [''];
+    }
+
+    #[Test]
+    #[DataProvider('missingAccountIds')]
+    public function throwsWhenTokenHasNoAccountId(?string $oid): void
+    {
+        $this->withEnabledCompany();
+
+        $userRepository = $this->createMock(UserRepository::class);
+        $userRepository->expects(self::never())->method('findByIdp');
+        $provisioning = $this->createMock(UserProvisioningServiceInterface::class);
+        $provisioning->expects(self::never())->method('provisionFromIdpClaims');
+
+        $azureUser = $this->createStub(AzureResourceOwner::class);
+        $azureUser->method('getId')->willReturn($oid);
+        $azureUser->method('getEmail')->willReturn('jane@acme.com');
+        $azureUser->method('getTenantId')->willReturn('tenant-uuid-default');
+
+        $resolver = new EntraUserResolver(
+            $userRepository,
+            $this->companyRepository,
+            $provisioning,
+            $this->createStub(EntityManagerInterface::class),
+        );
+
+        $this->expectException(CustomUserMessageAuthenticationException::class);
+        $this->expectExceptionMessage('entra_missing_account_id');
+        $resolver->resolve($azureUser);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

@@ -18,6 +18,7 @@ use App\Application\Approval\CancellationNotAllowedException;
 use App\Application\Approval\InvalidTransitionException;
 use App\Application\Approval\LeaveRequestApprovalAttribute;
 use App\Application\Approval\RejectionReasonRequiredException;
+use App\Application\Input\InputValue;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveRequest;
@@ -151,7 +152,7 @@ final class ManagerApprovalController extends AbstractController
             ], new Response('', Response::HTTP_UNPROCESSABLE_ENTITY));
         }
 
-        $reason = (string) $form->get('reason')->getData();
+        $reason = InputValue::string($form->get('reason')->getData());
 
         try {
             $this->approvalWorkflow->reject($leaveRequest, $this->currentEmployee(), $reason);
@@ -219,7 +220,7 @@ final class ManagerApprovalController extends AbstractController
             ], new Response('', Response::HTTP_UNPROCESSABLE_ENTITY));
         }
 
-        $reason = (string) $form->get('reason')->getData();
+        $reason = InputValue::string($form->get('reason')->getData());
 
         try {
             $this->approvalWorkflow->denyCancel($leaveRequest, $this->currentEmployee(), $reason);

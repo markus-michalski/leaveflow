@@ -74,6 +74,38 @@ final class AdminLocationControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function adminCanEditLocation(): void
+    {
+        $location = new Location($this->company(), 'Standort alt', 'DE', 'DE-BE', 'Berlin');
+        $this->em->persist($location);
+        $this->em->flush();
+        $id = $location->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+
+        $crawler = $this->client->request('GET', '/admin/locations/'.$id.'/edit');
+        $form = $crawler->filter('form[data-testid="admin-location-form"]')->form();
+
+        $formName = $form->getName();
+        $this->client->submit($form, [
+            $formName.'[name]' => 'Standort neu',
+            $formName.'[country]' => 'at',
+            $formName.'[federalState]' => 'at-w',
+            $formName.'[city]' => 'Wien',
+        ]);
+
+        self::assertResponseRedirects('/admin/locations');
+
+        $this->em->clear();
+        $updated = $this->em->find(Location::class, $id);
+        self::assertNotNull($updated);
+        self::assertSame('Standort neu', $updated->getName());
+        self::assertSame('AT', $updated->getCountry());
+        self::assertSame('AT-W', $updated->getFederalState());
+        self::assertSame('Wien', $updated->getCity());
+    }
+
+    #[Test]
     public function employeeIsForbiddenFromLocationManagement(): void
     {
         $this->loginAs('employee@leaveflow.test');
@@ -81,6 +113,14 @@ final class AdminLocationControllerTest extends WebTestCase
         $this->client->request('GET', '/admin/locations');
 
         self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+    }
+
+    private function company(): Company
+    {
+        $company = $this->em->getRepository(Company::class)->findOneBy([]);
+        self::assertInstanceOf(Company::class, $company);
+
+        return $company;
     }
 
     private function seed(): void

@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Console;
 
-use App\Application\Entitlement\YearTransitionService;
+use App\Application\Entitlement\YearTransitionServiceInterface;
 use App\Application\Entitlement\YearTransitionStatus;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -38,7 +38,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 )]
 final class YearTransitionCommand extends Command
 {
-    public function __construct(private readonly YearTransitionService $service)
+    public function __construct(private readonly YearTransitionServiceInterface $service)
     {
         parent::__construct();
     }
@@ -64,11 +64,15 @@ final class YearTransitionCommand extends Command
     {
         $io = new SymfonyStyle($input, $output);
 
-        $sourceYear = $input->getOption('year');
-        if (null === $sourceYear) {
+        $yearOption = $input->getOption('year');
+        if (null === $yearOption) {
             $sourceYear = (int) (new \DateTimeImmutable())->format('Y') - 1;
+        } elseif (\is_string($yearOption) && 1 === preg_match('/^[1-9]\d{3}\z/', $yearOption)) {
+            $sourceYear = (int) $yearOption;
         } else {
-            $sourceYear = (int) $sourceYear;
+            $io->error('The --year option must be a four-digit year, e.g. 2026.');
+
+            return Command::INVALID;
         }
 
         $dryRun = (bool) $input->getOption('dry-run');

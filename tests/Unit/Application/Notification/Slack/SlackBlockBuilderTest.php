@@ -24,6 +24,7 @@ use App\Domain\Entity\User;
 use App\Domain\Enum\LeaveDayType;
 use App\Domain\Enum\UserRole;
 use App\Domain\ValueObject\WorkSchedule;
+use App\Tests\Support\NestedArrayAccess;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -31,6 +32,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(SlackBlockBuilder::class)]
 class SlackBlockBuilderTest extends TestCase
 {
+    use NestedArrayAccess;
+
     private SlackBlockBuilder $builder;
     private LeaveRequest $request;
 
@@ -86,22 +89,21 @@ class SlackBlockBuilderTest extends TestCase
     public function pendingBlocksContainApproveAndRejectButtons(): void
     {
         $blocks = $this->builder->buildPendingRequestBlocks($this->request);
-        $elements = $blocks[2]['elements'];
+        $elements = self::arrayAt($blocks, 2, 'elements');
 
         self::assertCount(2, $elements);
-        self::assertStringStartsWith('approve:', $elements[0]['action_id']);
-        self::assertStringStartsWith('reject:', $elements[1]['action_id']);
-        self::assertSame('primary', $elements[0]['style']);
-        self::assertSame('danger', $elements[1]['style']);
+        self::assertStringStartsWith('approve:', self::stringAt($elements, 0, 'action_id'));
+        self::assertStringStartsWith('reject:', self::stringAt($elements, 1, 'action_id'));
+        self::assertSame('primary', self::valueAt($elements, 0, 'style'));
+        self::assertSame('danger', self::valueAt($elements, 1, 'style'));
     }
 
     #[Test]
     public function pendingBlocksContainEmployeeAndDateRange(): void
     {
         $blocks = $this->builder->buildPendingRequestBlocks($this->request);
-        $fields = $blocks[1]['fields'];
 
-        $fieldTexts = array_column($fields, 'text');
+        $fieldTexts = self::fieldTexts($blocks);
         self::assertStringContainsString('Jane Doe', implode(' ', $fieldTexts));
         self::assertStringContainsString('06.07.2026', implode(' ', $fieldTexts));
         self::assertStringContainsString('10.07.2026', implode(' ', $fieldTexts));
@@ -133,9 +135,8 @@ class SlackBlockBuilderTest extends TestCase
         );
 
         $blocks = $this->builder->buildPendingRequestBlocks($sameDay);
-        $fields = $blocks[1]['fields'];
-        $fieldTexts = array_column($fields, 'text');
-        $dateField = array_filter($fieldTexts, static fn ($t) => str_contains($t, '2026'));
+        $fieldTexts = self::fieldTexts($blocks);
+        $dateField = array_filter($fieldTexts, static fn (string $t): bool => str_contains($t, '2026'));
 
         self::assertStringNotContainsString('–', implode('', $dateField));
         self::assertStringContainsString('06.07.2026', implode('', $dateField));
@@ -145,7 +146,7 @@ class SlackBlockBuilderTest extends TestCase
     public function decisionBlocksApprovedUsesCheckmarkEmoji(): void
     {
         $blocks = $this->builder->buildDecisionBlocks($this->request, 'approved', 'Maya Manager');
-        $headerText = $blocks[0]['text']['text'];
+        $headerText = self::stringAt($blocks, 0, 'text', 'text');
 
         self::assertStringContainsString(':white_check_mark:', $headerText);
         self::assertStringContainsString('Genehmigt', $headerText);
@@ -155,7 +156,7 @@ class SlackBlockBuilderTest extends TestCase
     public function decisionBlocksRejectedUsesXEmoji(): void
     {
         $blocks = $this->builder->buildDecisionBlocks($this->request, 'rejected', 'Maya Manager');
-        $headerText = $blocks[0]['text']['text'];
+        $headerText = self::stringAt($blocks, 0, 'text', 'text');
 
         self::assertStringContainsString(':x:', $headerText);
         self::assertStringContainsString('Abgelehnt', $headerText);
@@ -165,8 +166,7 @@ class SlackBlockBuilderTest extends TestCase
     public function decisionBlocksContainsDecidedBy(): void
     {
         $blocks = $this->builder->buildDecisionBlocks($this->request, 'approved', 'Maya Manager');
-        $fields = $blocks[1]['fields'];
-        $fieldTexts = array_column($fields, 'text');
+        $fieldTexts = self::fieldTexts($blocks);
 
         self::assertStringContainsString('Maya Manager', implode(' ', $fieldTexts));
     }
@@ -175,8 +175,7 @@ class SlackBlockBuilderTest extends TestCase
     public function decisionBlocksOmitsDecidedByWhenEmpty(): void
     {
         $blocks = $this->builder->buildDecisionBlocks($this->request, 'approved', '');
-        $fields = $blocks[1]['fields'];
-        $fieldTexts = array_column($fields, 'text');
+        $fieldTexts = self::fieldTexts($blocks);
 
         self::assertStringNotContainsString('Entschieden von', implode(' ', $fieldTexts));
     }
@@ -185,7 +184,7 @@ class SlackBlockBuilderTest extends TestCase
     public function employeeDmBlocksContainStatusAndDateRange(): void
     {
         $blocks = $this->builder->buildEmployeeDmBlocks($this->request, 'approved');
-        $text = $blocks[0]['text']['text'];
+        $text = self::stringAt($blocks, 0, 'text', 'text');
 
         self::assertStringContainsString(':white_check_mark:', $text);
         self::assertStringContainsString('genehmigt', $text);
@@ -200,10 +199,10 @@ class SlackBlockBuilderTest extends TestCase
         ];
         $modal = $this->builder->buildLeaveRequestModal($options);
 
-        self::assertSame('modal', $modal['type']);
-        self::assertSame('leave_request_submit', $modal['callback_id']);
+        self::assertSame('modal', self::valueAt($modal, 'type'));
+        self::assertSame('leave_request_submit', self::valueAt($modal, 'callback_id'));
 
-        $blockIds = array_column($modal['blocks'], 'block_id');
+        $blockIds = array_column(self::arrayAt($modal, 'blocks'), 'block_id');
         self::assertContains('absence_type', $blockIds);
         self::assertContains('start_date', $blockIds);
         self::assertContains('end_date', $blockIds);
@@ -235,14 +234,31 @@ class SlackBlockBuilderTest extends TestCase
         );
 
         $blocks = $this->builder->buildPendingRequestBlocks($request);
-        $allText = implode(' ', array_column($blocks[1]['fields'], 'text'));
+        $allText = implode(' ', self::fieldTexts($blocks));
 
         self::assertStringNotContainsString('<@U123456>', $allText);
         self::assertStringContainsString('&lt;@U123456&gt;', $allText);
         self::assertStringContainsString('&amp;', $allText);
 
         $dmBlocks = $this->builder->buildEmployeeDmBlocks($request, 'approved');
-        self::assertStringNotContainsString('<Script>', $dmBlocks[0]['text']['text']);
-        self::assertStringContainsString('&lt;Script&gt;', $dmBlocks[0]['text']['text']);
+        self::assertStringNotContainsString('<Script>', self::stringAt($dmBlocks, 0, 'text', 'text'));
+        self::assertStringContainsString('&lt;Script&gt;', self::stringAt($dmBlocks, 0, 'text', 'text'));
+    }
+
+    /**
+     * Texts of the fields in the section block (the second block).
+     *
+     * @param list<array<string, mixed>> $blocks
+     *
+     * @return list<string>
+     */
+    private static function fieldTexts(array $blocks): array
+    {
+        $texts = [];
+        foreach (array_keys(self::arrayAt($blocks, 1, 'fields')) as $index) {
+            $texts[] = self::stringAt($blocks, 1, 'fields', $index, 'text');
+        }
+
+        return $texts;
     }
 }

@@ -36,6 +36,9 @@ jobs:
       - name: Validate composer.json
         run: composer validate --strict
 
+      - name: Composer audit
+        run: composer audit --locked
+
       - name: Cache Composer dependencies
         uses: actions/cache@v6
         with:
@@ -65,6 +68,17 @@ jobs:
 
       - name: Deptrac
         run: vendor/bin/deptrac analyse --no-progress
+
+      - name: Smoke tests (container, Twig, translations, mapping)
+        run: |
+          bin/console lint:container
+          bin/console lint:twig templates/ --env=prod
+          bin/console lint:translations
+          bin/console doctrine:schema:validate --skip-sync
+        env:
+          APP_ENV: dev
+          APP_SECRET: ci-secret-does-not-matter
+          DATABASE_URL: mysql://app:app@127.0.0.1:3306/app?serverVersion=11.4.2-MariaDB&charset=utf8mb4
 
   test:
     name: PHPUnit (PHP ${{ matrix.php }})

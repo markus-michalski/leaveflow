@@ -24,6 +24,7 @@ use App\Domain\Entity\User;
 use App\Domain\Enum\LeaveDayType;
 use App\Domain\Enum\UserRole;
 use App\Domain\ValueObject\WorkSchedule;
+use App\Tests\Support\NestedArrayAccess;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
@@ -31,6 +32,8 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(TeamsCardBuilder::class)]
 class TeamsCardBuilderTest extends TestCase
 {
+    use NestedArrayAccess;
+
     private TeamsCardBuilder $builder;
     private LeaveRequest $request;
 
@@ -79,26 +82,24 @@ class TeamsCardBuilderTest extends TestCase
 
         self::assertSame('message', $card['type']);
         self::assertArrayHasKey('attachments', $card);
-        self::assertCount(1, $card['attachments']);
-        self::assertSame('application/vnd.microsoft.card.adaptive', $card['attachments'][0]['contentType']);
+        self::assertCount(1, self::arrayAt($card, 'attachments'));
+        self::assertSame('application/vnd.microsoft.card.adaptive', self::valueAt($card, 'attachments', 0, 'contentType'));
 
-        $content = $card['attachments'][0]['content'];
-        self::assertSame('AdaptiveCard', $content['type']);
-        self::assertSame('1.4', $content['version']);
+        $content = self::arrayAt($card, 'attachments', 0, 'content');
+        self::assertSame('AdaptiveCard', self::valueAt($content, 'type'));
+        self::assertSame('1.4', self::valueAt($content, 'version'));
     }
 
     #[Test]
     public function pendingCardContainsEmployeeNameAndDateRange(): void
     {
         $card = $this->builder->buildPendingRequestCard($this->request);
-        $factSet = $card['attachments'][0]['content']['body'][1];
-
-        $factValues = array_column($factSet['facts'], 'value', 'title');
+        $factValues = self::factValues($card);
 
         self::assertSame('Jane Doe', $factValues['Mitarbeiter']);
         self::assertSame('Urlaub', $factValues['Art']);
-        self::assertStringContainsString('06.07.2026', $factValues['Zeitraum']);
-        self::assertStringContainsString('10.07.2026', $factValues['Zeitraum']);
+        self::assertStringContainsString('06.07.2026', self::stringAt($factValues, 'Zeitraum'));
+        self::assertStringContainsString('10.07.2026', self::stringAt($factValues, 'Zeitraum'));
     }
 
     #[Test]
@@ -127,8 +128,7 @@ class TeamsCardBuilderTest extends TestCase
         );
 
         $card = $this->builder->buildPendingRequestCard($sameDay);
-        $factSet = $card['attachments'][0]['content']['body'][1];
-        $factValues = array_column($factSet['facts'], 'value', 'title');
+        $factValues = self::factValues($card);
 
         self::assertSame('06.07.2026', $factValues['Zeitraum']);
     }
@@ -137,28 +137,27 @@ class TeamsCardBuilderTest extends TestCase
     public function buildDecisionCardShowsApprovedColor(): void
     {
         $card = $this->builder->buildDecisionCard($this->request, 'approved', 'Maya Manager');
-        $titleBlock = $card['attachments'][0]['content']['body'][0];
+        $titleBlock = self::arrayAt($card, 'attachments', 0, 'content', 'body', 0);
 
-        self::assertSame('Good', $titleBlock['color']);
-        self::assertStringContainsString('Genehmigt', $titleBlock['text']);
+        self::assertSame('Good', self::valueAt($titleBlock, 'color'));
+        self::assertStringContainsString('Genehmigt', self::stringAt($titleBlock, 'text'));
     }
 
     #[Test]
     public function buildDecisionCardShowsRejectedColor(): void
     {
         $card = $this->builder->buildDecisionCard($this->request, 'rejected', 'Maya Manager');
-        $titleBlock = $card['attachments'][0]['content']['body'][0];
+        $titleBlock = self::arrayAt($card, 'attachments', 0, 'content', 'body', 0);
 
-        self::assertSame('Attention', $titleBlock['color']);
-        self::assertStringContainsString('Abgelehnt', $titleBlock['text']);
+        self::assertSame('Attention', self::valueAt($titleBlock, 'color'));
+        self::assertStringContainsString('Abgelehnt', self::stringAt($titleBlock, 'text'));
     }
 
     #[Test]
     public function buildDecisionCardContainsDecidedByFact(): void
     {
         $card = $this->builder->buildDecisionCard($this->request, 'approved', 'Maya Manager');
-        $factSet = $card['attachments'][0]['content']['body'][1];
-        $factValues = array_column($factSet['facts'], 'value', 'title');
+        $factValues = self::factValues($card);
 
         self::assertSame('Maya Manager', $factValues['Entschieden von']);
     }
@@ -167,9 +166,28 @@ class TeamsCardBuilderTest extends TestCase
     public function buildDecisionCardOmitsDecidedByFactWhenEmpty(): void
     {
         $card = $this->builder->buildDecisionCard($this->request, 'approved', '');
-        $factSet = $card['attachments'][0]['content']['body'][1];
-        $factTitles = array_column($factSet['facts'], 'title');
+        $factTitles = array_keys(self::factValues($card));
 
         self::assertNotContains('Entschieden von', $factTitles);
+    }
+
+    /**
+     * Fact values of the card's fact set, keyed by fact title.
+     *
+     * @param array<string, mixed> $card
+     *
+     * @return array<string, string>
+     */
+    private static function factValues(array $card): array
+    {
+        $facts = self::arrayAt($card, 'attachments', 0, 'content', 'body', 1, 'facts');
+        self::assertNotSame([], $facts, 'The card has no facts.');
+
+        $values = [];
+        foreach (array_keys($facts) as $index) {
+            $values[self::stringAt($facts, $index, 'title')] = self::stringAt($facts, $index, 'value');
+        }
+
+        return $values;
     }
 }

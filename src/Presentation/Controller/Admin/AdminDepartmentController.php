@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Input\InputValue;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Department;
 use App\Domain\Entity\Employee;
@@ -67,7 +68,7 @@ final class AdminDepartmentController extends AbstractController
             try {
                 $department = new Department(
                     company: $company,
-                    name: (string) $form->get('name')->getData(),
+                    name: InputValue::string($form->get('name')->getData()),
                     lead: $lead,
                     deputy: $deputy,
                 );
@@ -118,7 +119,7 @@ final class AdminDepartmentController extends AbstractController
             $deputy = $form->get('deputy')->getData();
 
             try {
-                $department->rename((string) $form->get('name')->getData());
+                $department->rename(InputValue::string($form->get('name')->getData()));
                 $department->assignLead($lead);
                 $department->assignDeputy($deputy);
             } catch (\InvalidArgumentException $e) {

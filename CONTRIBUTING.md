@@ -95,13 +95,17 @@ make ci
 
 # Individual checks
 make test          # PHPUnit (unit + integration)
-make stan          # PHPStan Level 8
+make stan          # PHPStan Level 9
 make cs            # PHP-CS-Fixer (dry-run)
 make cs-fix        # PHP-CS-Fixer (apply)
 make deptrac       # Layer dependency check
+make audit         # composer audit against composer.lock
+make smoke         # Container, Twig, translation and mapping lint
 ```
 
 All checks must pass before opening a PR.
+
+`make audit` and the matching CI step fail when `composer audit --locked` exits with an error for a package in `composer.lock`. The fix is a dependency update; a justified exception goes into `config.audit.ignore` in `composer.json`, with the reason in the commit message. Abandoned packages are listed in the output but do not fail the check.
 
 ### 6. Commit with Conventional Commits
 
@@ -156,7 +160,7 @@ Releases are managed by the maintainer via the release script. Contributors do n
 
 ## Code Style
 
-- **PHP**: PHP 8.4+, strict types in every file, PHP-CS-Fixer (PSR-12), PHPStan Level 8. English code comments.
+- **PHP**: PHP 8.4+, strict types in every file, PHP-CS-Fixer (PSR-12), PHPStan Level 9. English code comments.
 - **Twig**: Component-based templates. No business logic in templates.
 - **Tailwind/Flowbite**: Utility classes, no inline styles.
 - **Translations**: German user-facing strings via `translations/messages.de.yaml`.

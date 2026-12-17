@@ -42,7 +42,7 @@ use Symfony\Component\Validator\Constraints\NotBlank;
  *   validation surfaces here as a form error if the entered hours
  *   don't add up to weeklyHours.
  *
- * @extends AbstractType<Employee>
+ * @extends AbstractType<array<string, mixed>|null>
  */
 final class EmployeeType extends AbstractType
 {

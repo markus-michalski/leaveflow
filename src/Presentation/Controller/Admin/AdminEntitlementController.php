@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Input\InputValue;
 use App\Domain\Calculator\ProRataEntitlementCalculator;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
@@ -192,7 +193,7 @@ final class AdminEntitlementController extends AbstractController
             $year = $form->get('year')->getData();
             /** @var LeaveEntitlementType $type */
             $type = $form->get('type')->getData();
-            $hoursGranted = (float) $form->get('hoursGranted')->getData();
+            $hoursGranted = InputValue::float($form->get('hoursGranted')->getData());
             /** @var \DateTimeImmutable|null $expiresAt */
             $expiresAt = $form->get('expiresAt')->getData();
 
@@ -254,7 +255,7 @@ final class AdminEntitlementController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             /** @var \DateTimeImmutable|null $expiresAt */
             $expiresAt = $form->get('expiresAt')->getData();
-            $reason = trim((string) $form->get('reason')->getData());
+            $reason = trim(InputValue::string($form->get('reason')->getData()));
             $oldExpiry = $entry->getExpiresAt();
 
             // Same-day no-op: skip mutation and audit. format(Y-m-d) keeps
@@ -321,8 +322,8 @@ final class AdminEntitlementController extends AbstractController
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            $newGrant = (float) $form->get('hoursGranted')->getData();
-            $reason = trim((string) $form->get('reason')->getData());
+            $newGrant = InputValue::float($form->get('hoursGranted')->getData());
+            $reason = trim(InputValue::string($form->get('reason')->getData()));
             $oldGrant = $entry->getHoursGranted();
 
             // No-op edit (admin opened the form, didn't change the value):

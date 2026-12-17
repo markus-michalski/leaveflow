@@ -1,5 +1,5 @@
 parameters:
-    level: 8
+    level: 9
     paths:
         - src
         - tests
@@ -11,5 +11,7 @@ parameters:
             - public/bundles (?)
     symfony:
         containerXmlPath: var/cache/dev/App_KernelDevDebugContainer.xml
+    doctrine:
+        objectManagerLoader: tests/object-manager.php
     treatPhpDocTypesAsCertain: true
     reportUnmatchedIgnoredErrors: true

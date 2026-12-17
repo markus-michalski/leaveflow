@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Input\InputValue;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Location;
 use App\Domain\Repository\CompanyRepository;
@@ -60,10 +61,10 @@ final class AdminLocationController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             /** @var array{name: string, country: string, federalState: string, city: string} $data */
             $data = [
-                'name' => (string) $form->get('name')->getData(),
-                'country' => (string) $form->get('country')->getData(),
-                'federalState' => (string) $form->get('federalState')->getData(),
-                'city' => (string) $form->get('city')->getData(),
+                'name' => InputValue::string($form->get('name')->getData()),
+                'country' => InputValue::string($form->get('country')->getData()),
+                'federalState' => InputValue::string($form->get('federalState')->getData()),
+                'city' => InputValue::string($form->get('city')->getData()),
             ];
 
             $location = new Location($company, $data['name'], $data['country'], $data['federalState'], $data['city']);
@@ -95,11 +96,11 @@ final class AdminLocationController extends AbstractController
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            $location->rename((string) $form->get('name')->getData());
+            $location->rename(InputValue::string($form->get('name')->getData()));
             $location->moveTo(
-                (string) $form->get('country')->getData(),
-                (string) $form->get('federalState')->getData(),
-                (string) $form->get('city')->getData(),
+                InputValue::string($form->get('country')->getData()),
+                InputValue::string($form->get('federalState')->getData()),
+                InputValue::string($form->get('city')->getData()),
             );
             $this->entityManager->flush();
 

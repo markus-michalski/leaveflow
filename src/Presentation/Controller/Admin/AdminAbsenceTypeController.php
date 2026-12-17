@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Input\InputValue;
 use App\Domain\Entity\AbsenceType;
 use App\Domain\Entity\Company;
 use App\Domain\Repository\AbsenceTypeRepository;
@@ -67,10 +68,10 @@ final class AdminAbsenceTypeController extends AbstractController
                 $bucket = $form->get('requiredBucket')->getData();
                 $entry = new AbsenceType(
                     $company,
-                    (string) $form->get('name')->getData(),
+                    InputValue::string($form->get('name')->getData()),
                     $deducts,
                     (bool) $form->get('requiresApproval')->getData(),
-                    (string) $form->get('color')->getData(),
+                    InputValue::string($form->get('color')->getData()),
                     (bool) $form->get('active')->getData(),
                     // Bucket only meaningful for deducting types — silently
                     // discard a stale value if the admin unticked deducts.
@@ -128,10 +129,10 @@ final class AdminAbsenceTypeController extends AbstractController
                 /** @var \App\Domain\Enum\LeaveEntitlementType|null $bucket */
                 $bucket = $form->get('requiredBucket')->getData();
                 $entry->update(
-                    (string) $form->get('name')->getData(),
+                    InputValue::string($form->get('name')->getData()),
                     (bool) $form->get('deductsFromLeave')->getData(),
                     (bool) $form->get('requiresApproval')->getData(),
-                    (string) $form->get('color')->getData(),
+                    InputValue::string($form->get('color')->getData()),
                     $bucket,
                     illnessTracking: (bool) $form->get('illnessTracking')->getData(),
                 );

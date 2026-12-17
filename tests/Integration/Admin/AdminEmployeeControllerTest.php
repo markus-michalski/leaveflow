@@ -195,6 +195,78 @@ final class AdminEmployeeControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function adminEditsTheName(): void
+    {
+        $company = $this->em->getRepository(Company::class)->findOneBy([]);
+        \assert($company instanceof Company);
+
+        $employee = new Employee(
+            $company,
+            'Erika Alt',
+            'EMP-OLD',
+            $this->hq,
+            WorkSchedule::standardFullTime(),
+            new \DateTimeImmutable('2024-01-01'),
+        );
+        $this->em->persist($employee);
+        $this->em->flush();
+        $id = $employee->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/employees/'.$id.'/edit');
+        $form = $crawler->filter('form[data-testid="admin-employee-form"]')->form();
+        $formName = $form->getName();
+
+        $this->client->submit($form, [
+            $formName.'[fullName]' => 'Erika Neu',
+        ]);
+
+        self::assertResponseRedirects('/admin/employees');
+
+        $this->em->clear();
+        $updated = $this->em->find(Employee::class, $id);
+        self::assertNotNull($updated);
+        self::assertSame('Erika Neu', $updated->getFullName());
+        self::assertSame('EMP-OLD', $updated->getEmployeeNumber());
+    }
+
+    #[Test]
+    public function editRejectsTheEmployeeNumberOfAnotherEmployee(): void
+    {
+        $company = $this->em->getRepository(Company::class)->findOneBy([]);
+        \assert($company instanceof Company);
+
+        foreach (['EMP-A' => 'Anna Alt', 'EMP-B' => 'Bernd Alt'] as $number => $name) {
+            $this->em->persist(new Employee(
+                $company,
+                $name,
+                $number,
+                $this->hq,
+                WorkSchedule::standardFullTime(),
+                new \DateTimeImmutable('2024-01-01'),
+            ));
+        }
+        $this->em->flush();
+        $anna = $this->em->getRepository(Employee::class)->findOneBy(['employeeNumber' => 'EMP-A']);
+        \assert($anna instanceof Employee);
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/employees/'.$anna->getId().'/edit');
+        $form = $crawler->filter('form[data-testid="admin-employee-form"]')->form();
+        $formName = $form->getName();
+
+        $this->client->submit($form, [
+            $formName.'[employeeNumber]' => '  EMP-B  ',
+        ]);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        self::assertStringContainsString(
+            'EMP-B ist im Unternehmen bereits vergeben',
+            (string) $this->client->getResponse()->getContent(),
+        );
+    }
+
+    #[Test]
     public function duplicateEmployeeNumberShowsFormErrorNotCrash(): void
     {
         $this->loginAs('admin@leaveflow.test');

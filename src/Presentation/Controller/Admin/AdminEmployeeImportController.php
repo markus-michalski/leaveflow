@@ -20,6 +20,7 @@ use App\Domain\Entity\User;
 use App\Presentation\Form\EmployeeImportUploadFormType;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
@@ -74,7 +75,7 @@ final class AdminEmployeeImportController extends AbstractController
         }
 
         $upload = $form->get('file')->getData();
-        if (null === $upload) {
+        if (!$upload instanceof UploadedFile) {
             throw new BadRequestHttpException('No file in upload.');
         }
         $csv = (string) file_get_contents($upload->getPathname());

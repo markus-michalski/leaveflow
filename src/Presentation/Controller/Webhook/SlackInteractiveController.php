@@ -15,6 +15,7 @@ namespace App\Presentation\Controller\Webhook;
 
 use App\Application\Approval\ApprovalWorkflow;
 use App\Application\Approval\InvalidTransitionException;
+use App\Application\Input\InputValue;
 use App\Application\Leave\InsufficientLeaveBalanceException;
 use App\Application\Leave\LeaveRequestService;
 use App\Application\Notification\Slack\SlackNotifierInterface;
@@ -87,7 +88,7 @@ final class SlackInteractiveController extends AbstractController
             return new JsonResponse(['error' => 'invalid payload'], Response::HTTP_BAD_REQUEST);
         }
 
-        $type = (string) ($payload['type'] ?? '');
+        $type = InputValue::string($payload['type'] ?? null);
 
         return match ($type) {
             'block_actions' => $this->handleBlockActions($payload),
@@ -102,10 +103,10 @@ final class SlackInteractiveController extends AbstractController
     private function handleBlockActions(array $payload): JsonResponse
     {
         $actions = (array) ($payload['actions'] ?? []);
-        $responseUrl = (string) ($payload['response_url'] ?? '');
+        $responseUrl = InputValue::string($payload['response_url'] ?? null);
         /** @var array<string, mixed> $slackUser */
         $slackUser = (array) ($payload['user'] ?? []);
-        $slackUserId = (string) ($slackUser['id'] ?? '');
+        $slackUserId = InputValue::string($slackUser['id'] ?? null);
 
         $actor = $this->userResolver->resolveEmployee($slackUserId);
         if (null === $actor) {
@@ -118,7 +119,7 @@ final class SlackInteractiveController extends AbstractController
 
         foreach ($actions as $action) {
             /** @var array<string, mixed> $action */
-            $actionId = (string) ($action['action_id'] ?? '');
+            $actionId = InputValue::string($action['action_id'] ?? null);
             [$actionName, $requestId] = $this->parseActionId($actionId);
 
             if (null === $requestId) {
@@ -178,7 +179,7 @@ final class SlackInteractiveController extends AbstractController
      */
     private function handleViewSubmission(array $payload): JsonResponse
     {
-        $callbackId = (string) (((array) ($payload['view'] ?? []))['callback_id'] ?? '');
+        $callbackId = InputValue::string(((array) ($payload['view'] ?? []))['callback_id'] ?? null);
 
         if ('leave_request_submit' !== $callbackId) {
             return new JsonResponse([]);
@@ -186,7 +187,7 @@ final class SlackInteractiveController extends AbstractController
 
         /** @var array<string, mixed> $slackUser */
         $slackUser = (array) ($payload['user'] ?? []);
-        $slackUserId = (string) ($slackUser['id'] ?? '');
+        $slackUserId = InputValue::string($slackUser['id'] ?? null);
 
         $employee = $this->userResolver->resolveEmployee($slackUserId);
         if (null === $employee) {

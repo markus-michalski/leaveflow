@@ -215,7 +215,10 @@ final class AdminAbsenceTypeControllerTest extends WebTestCase
 
         $this->em->clear();
         /** @var AbsenceType $refreshed */
-        $refreshed = $this->em->getRepository(AbsenceType::class)->find($id);
+        // Read through the entity manager: a repository service fetched across
+        // several client requests can stay bound to the manager of an earlier
+        // kernel and return its stale identity map.
+        $refreshed = $this->em->find(AbsenceType::class, $id);
         self::assertFalse($refreshed->isActive());
 
         // Toggle again → should reactivate.
@@ -233,7 +236,7 @@ final class AdminAbsenceTypeControllerTest extends WebTestCase
 
         $this->em->clear();
         /** @var AbsenceType $refreshed2 */
-        $refreshed2 = $this->em->getRepository(AbsenceType::class)->find($id);
+        $refreshed2 = $this->em->find(AbsenceType::class, $id);
         self::assertTrue($refreshed2->isActive());
     }
 
