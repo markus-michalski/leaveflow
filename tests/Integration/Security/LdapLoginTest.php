@@ -41,6 +41,7 @@ final class LdapLoginTest extends WebTestCase
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private Ldap $directory;
+    private bool $entryCreated = false;
     private string $uid;
     private string $userDn;
     private string $password;
@@ -62,7 +63,7 @@ final class LdapLoginTest extends WebTestCase
 
         $this->directory = Ldap::create('ext_ldap', ['connection_string' => $this->connectionString()]);
         $this->directory->bind($adminDn, $adminPassword);
-        $this->directory->getEntryManager()->add(new Entry($this->userDn, [
+        $entry = new Entry($this->userDn, [
             'objectClass' => ['inetOrgPerson'],
             'cn' => ['LDAP Test User'],
             'sn' => ['User'],
@@ -70,14 +71,16 @@ final class LdapLoginTest extends WebTestCase
             'mail' => [$this->uid.'@ldap.leaveflow.test'],
             'displayName' => ['LDAP Test User'],
             'userPassword' => [$this->password],
-        ]));
+        ]);
+        $this->directory->getEntryManager()->add($entry);
+        $this->entryCreated = true;
 
         $this->seedCompany($adminDn, $adminPassword);
     }
 
     protected function tearDown(): void
     {
-        if (isset($this->directory)) {
+        if ($this->entryCreated) {
             $this->directory->getEntryManager()->remove(new Entry($this->userDn));
         }
 

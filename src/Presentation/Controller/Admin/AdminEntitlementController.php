@@ -180,18 +180,4 @@ final class AdminEntitlementController extends AbstractController
 
         return $this->redirectToRoute('app_admin_entitlement_index', ['year' => $year]);
     }
-
-    /*
-     * Returns pro-rata hint data when an employee joined mid-year and a Regular
-     * entitlement is being created for that year. Returns null otherwise so the
-     * template can skip the banner entirely.
-     *
-     * @return array{joinedAt: \DateTimeImmutable, effectiveMonths: int, year: int}|null
-     */
-    /*
-     * Maps the logged-in admin User to its Employee for the audit-trail
-     * actor. Returns null for IT-only admin accounts that don't have an
-     * HR record — the audit entry's actor is nullable, and the history
-     * panel falls back to a generic "Administrator" label in that case.
-     */
 }

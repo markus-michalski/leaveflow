@@ -18,6 +18,7 @@ use App\Domain\Entity\Company;
 use App\Domain\Entity\User;
 use App\Domain\Enum\UserRole;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Scheb\TwoFactorBundle\Security\TwoFactor\Provider\Totp\TotpAuthenticatorInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -165,6 +166,31 @@ final class TwoFactorControllerTest extends WebTestCase
         foreach ($shownCodes as $code) {
             self::assertTrue($user->isBackupCode($code), 'Shown code '.$code.' is not one of the stored hashes.');
         }
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function tokenGuardedActions(): iterable
+    {
+        yield 'regenerate backup codes' => ['/profile/2fa/regenerate-codes'];
+        yield 'disable' => ['/profile/2fa/disable'];
+    }
+
+    #[Test]
+    #[DataProvider('tokenGuardedActions')]
+    public function actionsRejectAnInvalidCsrfTokenAndChangeNothing(string $path): void
+    {
+        self::mockTime(self::NOW);
+        $this->loginAs(self::EMAIL);
+        $secret = $this->enableTotpInDatabase();
+
+        $this->client->request('POST', $path, ['_token' => 'wrong', 'code' => $this->codeFor($secret)]);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $user = $this->reloadUser();
+        self::assertTrue($user->isTotpEnabled());
+        self::assertSame($this->initialBackupCodeHashes(), $user->getBackupCodes());
     }
 
     #[Test]

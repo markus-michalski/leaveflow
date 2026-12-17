@@ -39,8 +39,9 @@ class LeaveRequestRepository extends ServiceEntityRepository
      *
      * The threshold is per-company (Company.approvalEscalationDays), so we
      * compare requestedAt against `now - company.approvalEscalationDays
-     * days`. The arithmetic sits on the right-hand side so the bare
-     * requested_at column stays usable for an index. Employee, company and
+     * days`. The arithmetic sits on the right-hand side, so the
+     * requested_at column is compared bare; the status filter uses the
+     * status index. Employee, company and
      * absence type are fetched in the same query because the handler reads
      * all three for every request.
      *
@@ -394,7 +395,9 @@ class LeaveRequestRepository extends ServiceEntityRepository
         ?Employee $excludingEmployee = null,
     ): array {
         $qb = $this->createQueryBuilder('r')
+            ->addSelect('e', 't')
             ->innerJoin('r.employee', 'e')
+            ->innerJoin('r.absenceType', 't')
             ->where('r.status IN (:statuses)')
             ->andWhere('e.company = :company')
             ->andWhere('r.startDate <= :rangeEnd')

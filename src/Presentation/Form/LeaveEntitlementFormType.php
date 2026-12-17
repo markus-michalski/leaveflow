@@ -132,7 +132,7 @@ final class LeaveEntitlementFormType extends AbstractType
                         return;
                     }
                     // BUrlG §7 Abs. 3 floor: admin may extend, not shorten.
-                    if ($expiresAt < CarryoverExpiryPolicy::earliestExpiry($year)) {
+                    if (!CarryoverExpiryPolicy::allows(\DateTimeImmutable::createFromInterface($expiresAt), $year)) {
                         $form->get('expiresAt')->addError(new FormError(
                             $this->translator->trans('admin.entitlements.error.expires_before_burlg_floor', [
                                 '%year%' => (string) $year,

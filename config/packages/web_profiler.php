@@ -16,9 +16,6 @@ use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigura
 return static function (ContainerConfigurator $container): void {
     if ('dev' === $container->env()) {
         $container->extension('web_profiler', ['toolbar' => true]);
-        $container->extension('framework', [
-            'profiler' => ['only_exceptions' => false],
-        ]);
     }
 
     if ('test' === $container->env()) {

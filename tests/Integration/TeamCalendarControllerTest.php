@@ -27,10 +27,12 @@ use App\Domain\Enum\LeaveRequestStatus;
 use App\Domain\Enum\UserRole;
 use App\Domain\ValueObject\WorkSchedule;
 use App\Tests\Support\NestedArrayAccess;
+use Doctrine\Bundle\DoctrineBundle\DataCollector\DoctrineDataCollector;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\HttpKernel\Profiler\Profile;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 final class TeamCalendarControllerTest extends WebTestCase
@@ -177,6 +179,115 @@ final class TeamCalendarControllerTest extends WebTestCase
         self::assertCount(1, $blackoutEvents);
         self::assertSame('Werksferien', self::valueAt($blackoutEvents, 0, 'title'));
         self::assertSame('blackout', self::valueAt($blackoutEvents, 0, 'extendedProps', 'kind'));
+    }
+
+    #[Test]
+    public function feedCostsTheSameQueriesForOneOrManyLeavesOfDifferentPeopleAndTypes(): void
+    {
+        $this->loginAs('employee@leaveflow.test');
+        $this->reloadSeedReferences();
+        $this->createApprovedLeave($this->alice, '2026-06-08', '2026-06-12');
+        $one = $this->countFeedQueries();
+        $this->reloadSeedReferences();
+
+        $location = $this->em->getRepository(Location::class)->findOneBy([]);
+        \assert($location instanceof Location);
+        foreach (['Carl', 'Dora', 'Emil'] as $i => $name) {
+            $person = $this->buildEmployee($name, 'EMP-Q'.$i, $this->engineering, $location);
+            $this->em->persist($person);
+            $type = new AbsenceType($this->company, 'Typ '.$i, false, false, '#10B981');
+            $this->em->persist($type);
+            $this->em->flush();
+            $request = $this->createApprovedLeave($person, '2026-06-15', '2026-06-16');
+            (new \ReflectionProperty(LeaveRequest::class, 'absenceType'))->setValue($request, $type);
+            $this->em->flush();
+        }
+        $this->em->clear();
+        $many = $this->countFeedQueries();
+
+        self::assertGreaterThan(0, $one, 'The Doctrine collector recorded no queries.');
+        self::assertSame($one, $many, 'More leaves in the feed must not cost more queries.');
+    }
+
+    #[Test]
+    public function feedFiltersByAbsenceType(): void
+    {
+        $other = new AbsenceType($this->company, 'Sonderurlaub', false, false, '#EF4444');
+        $this->em->persist($other);
+        $this->em->flush();
+        $this->createApprovedLeave($this->alice, '2026-06-08', '2026-06-09');
+        $special = $this->createApprovedLeave($this->bob, '2026-06-10', '2026-06-11');
+        (new \ReflectionProperty(LeaveRequest::class, 'absenceType'))->setValue($special, $other);
+        $this->em->flush();
+
+        $this->loginAs('employee@leaveflow.test');
+        $this->client->request('GET', '/team/calendar/events.json', [
+            'start' => '2026-06-01',
+            'end' => '2026-06-30',
+            'type' => (string) $other->getId(),
+        ]);
+
+        self::assertResponseIsSuccessful();
+        $payload = json_decode((string) $this->client->getResponse()->getContent(), true);
+        self::assertIsArray($payload);
+        $titles = array_map(static fn (int|string $i): string => self::stringAt($payload, $i, 'title'), array_keys($payload));
+        self::assertSame(['Bob — Sonderurlaub'], $titles);
+    }
+
+    #[Test]
+    public function feedFallsBackToDefaultRangeForUnparsableDates(): void
+    {
+        $this->loginAs('employee@leaveflow.test');
+        $this->client->request('GET', '/team/calendar/events.json', ['start' => 'not-a-date', 'end' => 'also-not']);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame([], json_decode((string) $this->client->getResponse()->getContent(), true));
+    }
+
+    /**
+     * Every request boots a fresh kernel, so the seed entities held by this
+     * test belong to an entity manager that is gone.
+     */
+    private function reloadSeedReferences(): void
+    {
+        $this->em = self::getContainer()->get(EntityManagerInterface::class);
+        $this->company = $this->reference(Company::class, $this->company->getId());
+        $this->engineering = $this->reference(Department::class, $this->engineering->getId());
+        $this->urlaub = $this->reference(AbsenceType::class, $this->urlaub->getId());
+        $this->alice = $this->reference(Employee::class, $this->alice->getId());
+    }
+
+    /**
+     * @template T of object
+     *
+     * @param class-string<T> $class
+     *
+     * @return T
+     */
+    private function reference(string $class, ?int $id): object
+    {
+        $reference = $this->em->getReference($class, $id);
+        self::assertInstanceOf($class, $reference);
+
+        return $reference;
+    }
+
+    private function countFeedQueries(): int
+    {
+        $this->client->enableProfiler();
+        $this->client->request('GET', '/team/calendar/events.json', [
+            'start' => '2026-06-01',
+            'end' => '2026-06-30',
+            'team' => (string) $this->engineering->getId(),
+        ]);
+        self::assertResponseIsSuccessful();
+
+        $profile = $this->client->getProfile();
+        self::assertInstanceOf(Profile::class, $profile);
+        $collector = $profile->getCollector('db');
+        self::assertInstanceOf(DoctrineDataCollector::class, $collector);
+
+        return $collector->getQueryCount();
     }
 
     private function seed(): void

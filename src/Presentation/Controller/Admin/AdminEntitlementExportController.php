@@ -93,8 +93,8 @@ final class AdminEntitlementExportController extends AbstractController
             $employee = $entry->getEmployee();
 
             yield [
-                $employee->getFullName(),
-                $employee->getEmployeeNumber(),
+                CsvBuilder::sanitizeCell($employee->getFullName()),
+                CsvBuilder::sanitizeCell($employee->getEmployeeNumber()),
                 (string) $entry->getYear(),
                 LeaveEntitlementType::Regular === $entry->getType()
                     ? $this->translator->trans('admin.entitlements.type.regular')

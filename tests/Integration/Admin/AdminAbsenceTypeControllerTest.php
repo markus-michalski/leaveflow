@@ -19,6 +19,7 @@ use App\Domain\Entity\Company;
 use App\Domain\Entity\User;
 use App\Domain\Enum\UserRole;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -238,6 +239,34 @@ final class AdminAbsenceTypeControllerTest extends WebTestCase
         /** @var AbsenceType $refreshed2 */
         $refreshed2 = $this->em->find(AbsenceType::class, $id);
         self::assertTrue($refreshed2->isActive());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function tokenGuardedActions(): iterable
+    {
+        yield 'toggle' => ['toggle'];
+        yield 'delete' => ['delete'];
+    }
+
+    #[Test]
+    #[DataProvider('tokenGuardedActions')]
+    public function lifecycleActionsRejectAnInvalidCsrfToken(string $action): void
+    {
+        $entry = new AbsenceType($this->company, 'Unpaid Leave', false, true, '#64748B');
+        $this->em->persist($entry);
+        $this->em->flush();
+        $id = $entry->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('POST', '/admin/absence-types/'.$id.'/'.$action, ['_token' => 'wrong']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->em->clear();
+        $reloaded = $this->em->getRepository(AbsenceType::class)->find($id);
+        self::assertNotNull($reloaded);
+        self::assertTrue($reloaded->isActive());
     }
 
     #[Test]

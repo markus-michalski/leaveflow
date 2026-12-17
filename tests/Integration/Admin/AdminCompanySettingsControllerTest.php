@@ -19,10 +19,12 @@ use App\Domain\Entity\Company;
 use App\Domain\Entity\User;
 use App\Domain\Enum\UserRole;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 /**
@@ -285,6 +287,65 @@ final class AdminCompanySettingsControllerTest extends WebTestCase
         $company = $this->reloadCompany();
         self::assertFalse($company->isLdapEnabled());
         self::assertNull($company->getLdapHost());
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function postActions(): iterable
+    {
+        yield 'google' => ['/google-oauth', 'isGoogleOAuthEnabled'];
+        yield 'entra' => ['/entra-oauth', 'isEntraOAuthEnabled'];
+        yield 'ldap' => ['/ldap', 'isLdapEnabled'];
+        yield 'teams' => ['/teams', 'isTeamsEnabled'];
+        yield 'slack' => ['/slack', 'isSlackEnabled'];
+    }
+
+    #[Test]
+    #[DataProvider('postActions')]
+    public function everySettingsActionRejectsAnInvalidCsrfToken(string $path, string $enabledGetter): void
+    {
+        $this->loginAsAdmin();
+
+        $this->client->request('POST', self::SETTINGS_URL.$path, ['_token' => 'wrong', 'enable' => '1']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        self::assertFalse($this->reloadCompany()->{$enabledGetter}());
+    }
+
+    #[Test]
+    #[DataProvider('postActions')]
+    public function everySettingsActionSwitchesItsMethodOffWhenNotEnabled(string $path, string $enabledGetter): void
+    {
+        $this->loginAsAdmin();
+        $this->company->enableGoogleOAuth();
+        $this->company->enableEntraOAuth();
+        $this->company->enableLdap();
+        $this->company->enableTeams();
+        $this->company->enableSlack();
+        $this->em->flush();
+
+        $this->client->request('POST', self::SETTINGS_URL.$path, [
+            '_token' => $this->tokenFor(self::SETTINGS_URL.$path),
+        ]);
+
+        self::assertResponseRedirects(self::SETTINGS_URL);
+        self::assertFalse($this->reloadCompany()->{$enabledGetter}());
+    }
+
+    #[Test]
+    public function teamsSettingsWithAnInvalidWebhookUrlAreNotSaved(): void
+    {
+        $this->loginAsAdmin();
+
+        $this->client->request('POST', self::SETTINGS_URL.'/teams', [
+            '_token' => $this->tokenFor(self::SETTINGS_URL.'/teams'),
+            'enable' => '1',
+            'teams_webhook_url' => 'http://evil.test/hook',
+        ]);
+
+        self::assertResponseRedirects(self::SETTINGS_URL);
+        self::assertFalse($this->reloadCompany()->isTeamsEnabled());
     }
 
     /**

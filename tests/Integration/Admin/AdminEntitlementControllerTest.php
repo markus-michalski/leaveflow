@@ -473,6 +473,37 @@ final class AdminEntitlementControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function proRataHintFragmentExplainsAMidYearJoin(): void
+    {
+        $this->employee->updateJoinedAt(new \DateTimeImmutable('2026-07-01'));
+        $this->em->flush();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/entitlements/pro-rata-hint', [
+            'employee' => (string) $this->employee->getId(),
+            'year' => '2026',
+            'type' => 'regular',
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('turbo-frame#pro-rata-hint', '01.07.2026');
+    }
+
+    #[Test]
+    public function proRataHintFragmentIsEmptyForAFullYearEmployee(): void
+    {
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/entitlements/pro-rata-hint', [
+            'employee' => (string) $this->employee->getId(),
+            'year' => '2026',
+            'type' => 'regular',
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('turbo-frame#pro-rata-hint div');
+    }
+
+    #[Test]
     public function archivedEmployeeNotOfferedInDropdown(): void
     {
         $archived = new Employee(
@@ -1031,6 +1062,23 @@ final class AdminEntitlementControllerTest extends WebTestCase
             ."\"Max Mustermann\";EMP-0001;2026;Urlaub;240,00;80,00;160,00;\n",
             $body,
         );
+    }
+
+    #[Test]
+    public function csvExportNeutralisesFormulaCellsInNameAndNumber(): void
+    {
+        $this->employee->rename('=HYPERLINK("http://example.test","x")');
+        $this->createEntitlement(2026, LeaveEntitlementType::Regular, 240.0, null);
+        $this->em->flush();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/entitlements/export.csv?year=2026');
+
+        self::assertResponseIsSuccessful();
+        $body = (string) $this->client->getResponse()->getContent();
+        self::assertStringContainsString("\"'=HYPERLINK(\"\"http://example.test\"\",\"\"x\"\")\";EMP-0001;2026;", $body);
+        self::assertStringNotContainsString("\n\"=HYPERLINK", $body);
+        self::assertStringContainsString(';240,00;0,00;240,00;', $body);
     }
 
     #[Test]

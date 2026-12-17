@@ -15,6 +15,7 @@ namespace App\Tests\Integration\My;
 
 use App\DataFixtures\AppFixtures;
 use App\Domain\Entity\AbsenceType;
+use App\Domain\Entity\BlackoutPeriod;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveEntitlement;
@@ -28,9 +29,11 @@ use App\Domain\Enum\Weekday;
 use App\Domain\ValueObject\WorkSchedule;
 use App\Tests\Support\VersionBumpOnFlush;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 final class MyLeaveRequestControllerTest extends WebTestCase
@@ -212,6 +215,48 @@ final class MyLeaveRequestControllerTest extends WebTestCase
         self::assertSelectorExists('[data-testid="leave-preview-error"]');
     }
 
+    /**
+     * @return iterable<string, array{array<string, string>, string}>
+     */
+    public static function rejectedPreviews(): iterable
+    {
+        yield 'start in the past' => [
+            ['start_date' => '03.01.2000', 'end_date' => '04.01.2000', 'day_type' => 'full_day'],
+            'nicht rückwirkend gestellt werden',
+        ];
+        yield 'half day over several days' => [
+            ['start_date' => '06.07.2099', 'end_date' => '07.07.2099', 'day_type' => 'half_day_am'],
+            'Halbe Tage sind nur bei Einzeltag-Anträgen möglich',
+        ];
+        yield 'inside a blackout period' => [
+            ['start_date' => '21.09.2099', 'end_date' => '22.09.2099', 'day_type' => 'full_day'],
+            'Sperrfrist',
+        ];
+    }
+
+    /**
+     * @param array<string, string> $query
+     */
+    #[Test]
+    #[DataProvider('rejectedPreviews')]
+    public function previewExplainsWhyTheRangeIsRejected(array $query, string $expectedText): void
+    {
+        $this->em->persist(new BlackoutPeriod(
+            company: $this->company,
+            startDate: new \DateTimeImmutable('2099-09-20'),
+            endDate: new \DateTimeImmutable('2099-09-25'),
+            reason: 'Inventur',
+            now: new \DateTimeImmutable('2099-01-01 09:00:00'),
+        ));
+        $this->em->flush();
+
+        $this->loginAs('employee@leaveflow.test');
+        $this->client->request('GET', '/my/leave-requests/preview', $query);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('[data-testid="leave-preview-error"]', $expectedText);
+    }
+
     #[Test]
     public function previewWithMissingDatesRendersPlaceholder(): void
     {
@@ -391,6 +436,59 @@ final class MyLeaveRequestControllerTest extends WebTestCase
         /** @var LeaveRequest $reloaded */
         $reloaded = $this->em->getRepository(LeaveRequest::class)->find($id);
         self::assertSame(LeaveRequestStatus::CancelRequested, $reloaded->getStatus());
+    }
+
+    #[Test]
+    public function cancelRejectsAnInvalidCsrfToken(): void
+    {
+        $request = $this->createStoredRequest();
+        $this->em->flush();
+        $id = $request->getId();
+
+        $this->loginAs('employee@leaveflow.test');
+        $this->client->request('POST', '/my/leave-requests/'.$id.'/cancel', ['_token' => 'wrong']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->em->clear();
+        self::assertSame(LeaveRequestStatus::Pending, $this->em->find(LeaveRequest::class, $id)?->getStatus());
+    }
+
+    #[Test]
+    public function requestCancelRejectsAnInvalidCsrfToken(): void
+    {
+        $request = $this->createStoredRequest();
+        $request->setStatus(LeaveRequestStatus::Approved);
+        $this->em->flush();
+        $id = $request->getId();
+
+        $this->loginAs('employee@leaveflow.test');
+        $this->client->request('POST', '/my/leave-requests/'.$id.'/request-cancel', ['_token' => 'wrong']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->em->clear();
+        self::assertSame(LeaveRequestStatus::Approved, $this->em->find(LeaveRequest::class, $id)?->getStatus());
+    }
+
+    #[Test]
+    public function aDirectCancelOfARequestApprovedMeanwhileShowsTheNotAllowedMessage(): void
+    {
+        $request = $this->createStoredRequest();
+        $this->em->flush();
+        $id = $request->getId();
+
+        $this->loginAs('employee@leaveflow.test');
+        $crawler = $this->client->request('GET', '/my/leave-requests/'.$id);
+        $form = $crawler->filter('[data-testid="leave-request-cancel"]')->form();
+        // The request is approved while the page is open.
+        $this->em->getConnection()->executeStatement(
+            'UPDATE leave_requests SET status = ? WHERE id = ?',
+            [LeaveRequestStatus::Approved->value, $id],
+        );
+        $this->client->submit($form);
+
+        self::assertResponseRedirects('/my/leave-requests/'.$id);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('[role="alert"]', 'kann nicht storniert werden');
     }
 
     #[Test]

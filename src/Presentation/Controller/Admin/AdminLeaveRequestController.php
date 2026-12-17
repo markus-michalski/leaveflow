@@ -13,14 +13,13 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Admin\AdminActorResolver;
 use App\Application\Admin\AdminTypeChangeService;
 use App\Domain\Entity\AbsenceType;
 use App\Domain\Entity\Company;
-use App\Domain\Entity\Employee;
 use App\Domain\Entity\User;
 use App\Domain\Enum\LeaveRequestStatus;
 use App\Domain\Enum\UserRole;
-use App\Domain\Repository\EmployeeRepository;
 use App\Domain\Repository\LeaveRequestRepository;
 use App\Presentation\Form\LeaveRequestTypeChangeFormType;
 use Doctrine\ORM\OptimisticLockException;
@@ -46,7 +45,7 @@ final class AdminLeaveRequestController extends AbstractController
     public function __construct(
         private readonly LeaveRequestRepository $repository,
         private readonly AdminTypeChangeService $typeChangeService,
-        private readonly EmployeeRepository $employeeRepository,
+        private readonly AdminActorResolver $actors,
         private readonly TranslatorInterface $translator,
     ) {
     }
@@ -123,7 +122,7 @@ final class AdminLeaveRequestController extends AbstractController
                     $leaveRequest,
                     $newType,
                     $reason,
-                    $this->resolveAdminEmployee($company),
+                    $this->actors->employeeFor($this->getUser(), $company),
                 );
             } catch (OptimisticLockException) {
                 // Someone else changed the request or an entitlement at the
@@ -158,24 +157,6 @@ final class AdminLeaveRequestController extends AbstractController
             'form' => $form,
             'leaveRequest' => $leaveRequest,
         ], new Response('', $status));
-    }
-
-    /**
-     * Maps the logged-in admin User to its Employee for the audit-trail actor.
-     * Returns null for external IT-only admin accounts (no HR record) — the
-     * audit entry's actor is nullable, the notification payload falls back
-     * to a generic "Administrator" label.
-     */
-    private function resolveAdminEmployee(Company $company): ?Employee
-    {
-        $user = $this->getUser();
-        \assert($user instanceof User);
-        $employee = $this->employeeRepository->findOneBy(['user' => $user]);
-        if (!$employee instanceof Employee || $employee->getCompany() !== $company) {
-            return null;
-        }
-
-        return $employee;
     }
 
     private function requireCompany(): Company

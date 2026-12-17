@@ -412,6 +412,19 @@ final class ManagerApprovalControllerTest extends WebTestCase
         self::assertSame(LeaveRequestStatus::CancelRequested, $reloaded->getStatus());
     }
 
+    #[Test]
+    public function confirmingACancellationRejectsAnInvalidCsrfToken(): void
+    {
+        $requestId = $this->storeCancelRequestedRequest();
+
+        $this->loginAs('lead@leaveflow.test');
+        $this->client->request('POST', '/manager/approvals/'.$requestId.'/confirm-cancel', ['_token' => 'wrong']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->em->clear();
+        self::assertSame(LeaveRequestStatus::CancelRequested, $this->em->find(LeaveRequest::class, $requestId)?->getStatus());
+    }
+
     private function storeCancelRequestedRequest(): int
     {
         $request = $this->storeRequest($this->teamMember);

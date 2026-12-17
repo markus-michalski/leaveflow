@@ -13,16 +13,14 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Admin\AdminActorResolver;
 use App\Application\Company\CurrentCompanyResolver;
 use App\Application\Entitlement\EntitlementAdminService;
 use App\Application\Input\InputValue;
 use App\Domain\Entity\Company;
-use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveEntitlement;
-use App\Domain\Entity\User;
 use App\Domain\Enum\LeaveEntitlementType;
 use App\Domain\Enum\UserRole;
-use App\Domain\Repository\EmployeeRepository;
 use App\Domain\Repository\LeaveEntitlementAuditEntryRepository;
 use App\Presentation\Form\LeaveEntitlementExpiresAtFormType;
 use App\Presentation\Form\LeaveEntitlementGrantedHoursFormType;
@@ -46,7 +44,7 @@ final class AdminEntitlementAdjustmentController extends AbstractController
 {
     public function __construct(
         private readonly CurrentCompanyResolver $companies,
-        private readonly EmployeeRepository $employeeRepository,
+        private readonly AdminActorResolver $actors,
         private readonly LeaveEntitlementAuditEntryRepository $auditRepository,
         private readonly EntitlementAdminService $entitlements,
         private readonly TranslatorInterface $translator,
@@ -94,7 +92,7 @@ final class AdminEntitlementAdjustmentController extends AbstractController
             }
 
             try {
-                $this->entitlements->adjustExpiry($entry, $expiresAt, $this->resolveAdminEmployee($company), $reason);
+                $this->entitlements->adjustExpiry($entry, $expiresAt, $this->actors->employeeFor($this->getUser(), $company), $reason);
             } catch (OptimisticLockException) {
                 $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.conflict'));
 
@@ -147,7 +145,7 @@ final class AdminEntitlementAdjustmentController extends AbstractController
             }
 
             try {
-                $this->entitlements->adjustGrantedHours($entry, $newGrant, $this->resolveAdminEmployee($company), $reason);
+                $this->entitlements->adjustGrantedHours($entry, $newGrant, $this->actors->employeeFor($this->getUser(), $company), $reason);
             } catch (OptimisticLockException) {
                 $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.conflict'));
 
@@ -168,20 +166,6 @@ final class AdminEntitlementAdjustmentController extends AbstractController
             : Response::HTTP_OK;
 
         return $this->renderWithHistory('admin/entitlements/edit.html.twig', $form, $entry, $status);
-    }
-
-    private function resolveAdminEmployee(Company $company): ?Employee
-    {
-        $user = $this->getUser();
-        if (!$user instanceof User) {
-            return null;
-        }
-        $employee = $this->employeeRepository->findOneBy(['user' => $user]);
-        if (!$employee instanceof Employee || $employee->getCompany() !== $company) {
-            return null;
-        }
-
-        return $employee;
     }
 
     /**
