@@ -34,7 +34,7 @@ use App\Domain\ValueObject\Holiday;
 use App\Domain\ValueObject\LeaveBreakdown;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Clock\ClockInterface;
-use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 /**
  * Application-layer orchestrator for the LeaveRequest write path.

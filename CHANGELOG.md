@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Changed
-- Nothing yet
+- All Symfony components on the 8.2 release line (8.2.2); scheb/2fa 8.10.0, Guzzle 8.8.1 and further dependencies on current patch versions. Dependabot keeps Symfony on the pinned line (#232)
 
 ### Deprecated
 - Nothing yet
