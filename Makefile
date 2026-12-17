@@ -109,7 +109,7 @@ audit: ## composer audit against the lock file
 .PHONY: smoke
 smoke: ## Smoke tests: container, Twig, translations, Doctrine mapping
 	$(EXEC) bin/console lint:container
-	# The prod kernel refuses to boot without APP_SECRET; lint needs no real one.
+	@# The kernel refuses to boot without APP_SECRET; the prod lint needs no real one.
 	$(EXEC) env APP_SECRET=lint-only bin/console lint:twig templates/ --env=prod
 	$(EXEC) bin/console lint:translations
 	$(EXEC) bin/console doctrine:schema:validate --skip-sync

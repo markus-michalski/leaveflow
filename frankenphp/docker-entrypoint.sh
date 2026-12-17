@@ -25,11 +25,12 @@ if [ "$APP_ENV" != "prod" ] && [ "$1" = "frankenphp" ]; then
 	fi
 fi
 
-# Boot the prod kernel once before the web server starts, so a missing
-# APP_SECRET stops the container right away (ProductionSecretGuard) instead
-# of failing every request. Console commands, such as the workers, boot
-# the kernel themselves and fail the same way.
-if [ "$APP_ENV" = "prod" ] && [ "$1" = "frankenphp" ]; then
+# Boot the kernel once before the web server starts, so a missing APP_SECRET
+# stops the container right away (AppSecretGuard) instead of failing every
+# request. This covers the prod image and the stage image, which runs with
+# APP_ENV=dev but does not contain .env.dev. Console commands, such as the
+# workers, boot the kernel themselves and fail the same way.
+if [ "$1" = "frankenphp" ]; then
 	php bin/console list --raw > /dev/null
 fi
 

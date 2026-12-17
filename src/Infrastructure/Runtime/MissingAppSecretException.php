@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Runtime;
 
 /**
- * Thrown at kernel boot when the prod environment runs without APP_SECRET.
+ * Thrown at kernel boot when the application runs without APP_SECRET.
  */
 final class MissingAppSecretException extends \RuntimeException
 {

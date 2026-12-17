@@ -29,7 +29,9 @@ The build steps boot the kernel with a throwaway `APP_SECRET` that exists only i
 
 ### APP_SECRET start check
 
-In the `prod` environment the kernel refuses to boot when `APP_SECRET` is missing or empty and names the variable in the error. The container entrypoint boots the kernel once before FrankenPHP starts, so an `app` container without a secret stops right away instead of answering every request with an error. The workers fail the same way when they start. `dev` and `test` take their secret from `.env.dev` / `.env.test` and are not checked. The `stage` image does not contain `.env.dev`, so give it its own `APP_SECRET` as well.
+In every environment the kernel refuses to boot when `APP_SECRET` is missing or empty and names the variable in the error. The container entrypoint boots the kernel once before FrankenPHP starts, so an `app` container without a secret stops right away instead of answering every request with an error. The workers fail the same way when they start. `dev` and `test` bring their own secret in `.env.dev` / `.env.test`, so they pass. The `stage` image runs with `APP_ENV=dev` but does not contain `.env.dev`, so it needs `APP_SECRET` from its environment like `prod`.
+
+**Upgrading an existing installation:** the committed `.env` leaves `APP_SECRET` empty. An installation that never set it (and so ran with an empty secret) stops booting after this change, web and workers alike. Set a unique value before updating; changing it signs every user out and invalidates outstanding password-reset and remember-me links.
 
 Generate a value with:
 
@@ -57,9 +59,21 @@ The workers run with `--time-limit=3600 --memory-limit=128M`; Compose restarts t
 docker compose -f compose.prod.yaml exec app php bin/console doctrine:migrations:status
 ```
 
-**Ports:** `app` is published on `127.0.0.1:8080` only (change with `LEAVEFLOW_HTTP_PORT`). A reverse proxy on the host terminates TLS and forwards to that port.
+**Ports and reverse proxy:** `app` is published on `127.0.0.1:8080` only (change with `LEAVEFLOW_HTTP_PORT`). A reverse proxy on the host terminates TLS and forwards to that port. The proxy has to pass the original `Host` header and set `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Port`. The stack sets `SYMFONY_TRUSTED_PROXIES=REMOTE_ADDR` (the only client that can reach the published port is the proxy on the host; set `LEAVEFLOW_TRUSTED_PROXIES` in the shell to name the proxy addresses instead) and `SYMFONY_TRUSTED_HEADERS=x-forwarded-for,x-forwarded-proto,x-forwarded-port`, so Symfony sees the real client address and `https`. `X-Forwarded-Host` is not trusted.
 
-**Volumes:** `uploads` (company logos in `public/uploads`), `database_data`, `caddy_data`, `caddy_config`. Everything else in the container is replaced on each deploy, including `var/cache`.
+**Image name:** `LEAVEFLOW_IMAGE` (default `leaveflow:prod`) names the image that `build` creates and that all four application services run. Only `app` has a `build` section; the workers use the image it builds, so run `build` before `up`.
+
+**Volumes:**
+
+| Volume | Mounted at | Holds |
+|---|---|---|
+| `uploads` | `app:/app/public/uploads` | Company logos |
+| `app_share` | `app:/app/var/share` | Application cache pools, including the login-throttling counters |
+| `scheduler_notifications_share`, `scheduler_maintenance_share` | the matching scheduler service, `/app/var/share` | The schedule's last-run state, see below |
+| `database_data` | `database` | MariaDB data |
+| `caddy_data`, `caddy_config` | `app` | Caddy state |
+
+Everything else in the container is replaced on each deploy, including `var/cache` and the PHP sessions (PHP's file session handler stores them in the container's `/tmp`): **every deploy signs all users out** and drops half-finished two-factor and password-reset steps.
 
 **Configuration:** two env files next to `compose.prod.yaml`. Git and the image build ignore both (`.env.*.local`).
 
@@ -94,7 +108,18 @@ docker compose -f compose.prod.yaml exec app php bin/console doctrine:migrations
 
 For a new version, run the same three commands. `up -d` recreates every application container from the new image, so the workers pick up the new code without a separate restart.
 
-**Scheduler state in containers:** each scheduler service keeps its last-run state in its own `var/cache`, which a new container starts without. A job that fell due while the containers were being replaced is not caught up (see *How missed and duplicate runs are handled*). Run exactly one replica of each scheduler service: the default `flock` lock only covers processes inside one container. Scaling them out needs a shared `LOCK_DSN` and a shared `cache.app`.
+**Scheduler state in containers:** each scheduler service keeps its last-run state in `cache.app`, which is `var/share/pools/app` in its own volume (see the table above). The state therefore survives a deploy, and a job that fell due while the containers were being replaced runs when the new container starts (see *How missed and duplicate runs are handled*). The state is lost only if you remove that volume (`docker compose down -v`) or run `cache:pool:clear cache.app` there. Run exactly one replica of each scheduler service: the default `flock` lock only covers processes inside one container and the volumes are not shared. Scaling them out needs a shared `LOCK_DSN` and a shared `cache.app`.
+
+### Stage image
+
+The `stage` image is for a staging host. It runs the Symfony profiler with debug on, as root and without the hardening of `compose.prod.yaml`, and the profiler pages show environment values such as `APP_SECRET` and `DATABASE_URL`. **Never expose it to the internet.** Bind it to a loopback address, put it behind an authenticating proxy or reach it through a VPN, and give it its own secrets and database. One way to run it (the env file needs `APP_SECRET`, `DATABASE_URL` and `MAILER_DSN`, like `.env.prod.local`):
+
+```bash
+docker run -d --name leaveflow-stage --restart unless-stopped \
+  --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true \
+  --env-file .env.stage.local -e SERVER_NAME=:80 \
+  -p 127.0.0.1:8081:80 leaveflow:stage
+```
 
 ### FrankenPHP worker mode
 
@@ -133,9 +158,9 @@ In production you run **two separate workers**, one per transport. Both must be 
 
 Both schedules are *stateful* and *locked*:
 
-- **State:** each schedule stores its last run in the application cache (`cache.app`). A worker that starts after a due time, for example after a restart or a short outage, runs the missed job once (only the last missed run per job, not one per missed tick). With the default filesystem cache the state lives in `var/cache/` on that host, so `cache:clear` during a deploy resets it: a job that fell due while the workers were stopped for the deploy is not caught up. For the year transition (Jan 1, 01:00) run `app:entitlement:year-transition --year=N` manually if a deploy or a longer outage covers that window.
+- **State:** each schedule stores its last run in the application cache (`cache.app`). A worker that starts after a due time, for example after a restart or a short outage, runs the missed job once (only the last missed run per job, not one per missed tick). With the default filesystem cache the state lives in `var/share/pools/app/` on that host. `cache:clear` leaves it alone; deleting `var/share` or running `cache:pool:clear cache.app` resets it, and then a job that fell due while the workers were stopped is not caught up. For the year transition (Jan 1, 01:00) run `app:entitlement:year-transition --year=N` manually if the state was lost or an outage covers that window.
 - **Lock:** only one worker per schedule generates messages at a time, so two workers (or an old and a new one during a restart) never run the same job twice. The lock store is set with `LOCK_DSN`. The default `flock` works when all workers run on the same host and see the same lock directory (see the `PrivateTmp` note below).
-- **Several hosts or containers:** state and lock must both be shared. A shared `LOCK_DSN` alone is not enough: each host would keep its own last-run state in its own `cache.app`, and a worker with an older state would run a job again that another host already ran. Point `framework.cache.app` at a shared adapter (for example `cache.adapter.redis` with a Redis DSN) and `LOCK_DSN` at the same Redis (`LOCK_DSN=redis://redis-host`). A shared Redis also keeps the state across `cache:clear`.
+- **Several hosts or containers:** state and lock must both be shared. A shared `LOCK_DSN` alone is not enough: each host would keep its own last-run state in its own `cache.app`, and a worker with an older state would run a job again that another host already ran. Point `framework.cache.app` at a shared adapter (for example `cache.adapter.redis` with a Redis DSN) and `LOCK_DSN` at the same Redis (`LOCK_DSN=redis://redis-host`). A shared Redis also keeps the state when `var/share` is lost.
 - **Killed workers:** a `flock` lock is released by the kernel when the process dies. A lock in a store with an expiry, such as Redis, stays until its time-to-live runs out when a worker is killed (SIGKILL, out-of-memory kill). The job that falls due next can then start up to the lock's time-to-live late (5 minutes by default), but it does not run twice. Prefer `flock` on one host.
 
 ### Option A — systemd service (recommended)
@@ -253,8 +278,9 @@ See `.env` for the defaults and the comments next to them. The non-obvious ones:
 
 - `MESSENGER_TRANSPORT_DSN` — points async messenger work (mail dispatch, etc.) at the right transport. Use `doctrine://default` for SMB-scale deployments; switch to AMQP if you have a real broker.
 - `MAILER_DSN` — production should use a real SMTP relay. Local dev is wired to Mailpit on `localhost:1025` via `compose.yaml`.
-- `APP_SECRET` — must be unique per deployment. Symfony uses it for CSRF tokens and signing. The committed `.env` leaves it empty; in `prod` LeaveFlow refuses to start without it (see *APP_SECRET start check*).
-- `LOCK_DSN` — lock store for the scheduler workers (login throttling does not use it). `flock` (default) for workers on one host; `redis://host` when workers run on several hosts or in separate containers, together with a shared `cache.app` (see *How missed and duplicate runs are handled*).
+- `APP_SECRET` — must be unique per deployment. Symfony uses it for CSRF tokens and signing. The committed `.env` leaves it empty; LeaveFlow refuses to start without it (see *APP_SECRET start check*).
+- `LOCK_DSN` — lock store for the scheduler workers (login throttling does not use it). `flock` (default) while exactly one worker process per schedule runs, also in a container of its own as in `compose.prod.yaml`; `redis://host` when more than one worker can consume the same schedule (several hosts, or replicas of a scheduler service), together with a shared `cache.app` (see *How missed and duplicate runs are handled*).
+- `SYMFONY_TRUSTED_PROXIES`, `SYMFONY_TRUSTED_HEADERS` — set these when a reverse proxy sits in front of the application; `compose.prod.yaml` sets both (see *Production stack*). Without them the application sees the proxy as the client: every visitor shares one address for login throttling, requests count as plain HTTP, and absolute URLs (sign-in redirects, links in e-mails sent from a request) use `http://`.
 
 ## Database
 

@@ -75,15 +75,17 @@ USER app
 # Both stages bake the code, the Composer dependencies and the compiled
 # assets into the image. They run as root: FrankenPHP binds ports 80/443,
 # and compose.prod.yaml drops every capability except NET_BIND_SERVICE.
-# Without CAP_DAC_OVERRIDE root can only write what root owns, so
-# everything below /app, /data/caddy and /config/caddy stays root-owned.
+# Without CAP_DAC_OVERRIDE root can only write what root owns, so /app,
+# everything below it, /data/caddy and /config/caddy are root-owned, and so
+# are the entrypoint and the server configuration: a process with a lower
+# privilege level cannot change what root runs at the next start.
 #
 # Layer order: composer.json/lock first, so a code change does not throw
 # away the vendor layer. Composer packages and the Tailwind binary live in
 # BuildKit cache mounts and never end up in the image.
 #
-# The build steps boot the kernel. The prod kernel refuses to boot
-# without APP_SECRET (ProductionSecretGuard), so they get a throwaway
+# The build steps boot the kernel. The kernel refuses to boot without
+# APP_SECRET (AppSecretGuard) in every environment, so they get a throwaway
 # value. It is exported inside the RUN shell only: it is not an image
 # ENV and `composer dump-env` runs before it is set, so the runtime value
 # still has to come from the environment.
@@ -114,7 +116,8 @@ RUN --mount=type=cache,target=/app/var/tailwind \
     php bin/console asset-map:compile; \
     php bin/console cache:warmup; \
     mkdir -p var/log var/share; \
-    chown -R root:root /data/caddy /config/caddy
+    chown -R root:root /data/caddy /config/caddy; \
+    chown root:root /app /usr/local/bin/docker-entrypoint /etc/caddy/Caddyfile "$PHP_INI_DIR/conf.d/app.ini"
 
 # --- Production stage ---------------------------------------------------
 FROM base AS prod
@@ -141,4 +144,5 @@ RUN --mount=type=cache,target=/app/var/tailwind \
     php bin/console asset-map:compile; \
     php bin/console cache:warmup; \
     mkdir -p var/log var/share; \
-    chown -R root:root /data/caddy /config/caddy
+    chown -R root:root /data/caddy /config/caddy; \
+    chown root:root /app /usr/local/bin/docker-entrypoint /etc/caddy/Caddyfile "$PHP_INI_DIR/conf.d/app.ini"
