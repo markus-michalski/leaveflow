@@ -1,0 +1,88 @@
+# Production stack: FrankenPHP web server, Messenger/Scheduler workers and
+# MariaDB. Standalone file, not combined with compose.yaml:
+#
+#   docker compose -f compose.prod.yaml build
+#   docker compose -f compose.prod.yaml up -d
+#
+# Settings and secrets come from two env files next to this file, both
+# ignored by git and by the image build:
+#   .env.prod.local      app + workers (APP_SECRET, DATABASE_URL, MAILER_DSN, ...)
+#   .env.database.local  MariaDB (MARIADB_DATABASE, MARIADB_USER, ...)
+# See docs/DEPLOYMENT.md for the full list and the deploy steps.
+
+x-app: &app
+  image: "${LEAVEFLOW_IMAGE:-leaveflow:prod}"
+  build:
+    context: .
+    target: prod
+  env_file:
+    - .env.prod.local
+  depends_on:
+    database:
+      condition: service_healthy
+  restart: unless-stopped
+  # Root inside the container, but without capabilities: it can write
+  # only what root owns in the image (var/, public/uploads, Caddy state)
+  # and cannot gain privileges through setuid binaries.
+  security_opt:
+    - "no-new-privileges:true"
+  cap_drop:
+    - ALL
+
+x-worker: &worker
+  <<: *app
+  # Long-running consumer; exits after an hour or 128 MB and is restarted,
+  # so it picks up a fresh process regularly.
+  stop_grace_period: 30s
+
+services:
+  app:
+    <<: *app
+    environment:
+      # Plain HTTP on port 80 inside the container. TLS is terminated by the
+      # reverse proxy on the host, which forwards to the 127.0.0.1 port.
+      SERVER_NAME: ":80"
+    cap_add:
+      - NET_BIND_SERVICE
+    ports:
+      - "127.0.0.1:${LEAVEFLOW_HTTP_PORT:-8080}:80"
+    volumes:
+      - uploads:/app/public/uploads
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # Async messages (outgoing mail, chat and SMS notifications).
+  worker-async:
+    <<: *worker
+    command: ["php", "bin/console", "messenger:consume", "async", "--time-limit=3600", "--memory-limit=128M"]
+
+  # Expiry, escalation and illness notifications. Exactly one replica: the
+  # schedule lock (LOCK_DSN=flock) only covers processes in one container.
+  scheduler-notifications:
+    <<: *worker
+    command: ["php", "bin/console", "messenger:consume", "scheduler_notifications", "--time-limit=3600", "--memory-limit=128M"]
+
+  # Year transition and exit deactivation. Exactly one replica (see above).
+  scheduler-maintenance:
+    <<: *worker
+    command: ["php", "bin/console", "messenger:consume", "scheduler_maintenance", "--time-limit=3600", "--memory-limit=128M"]
+
+  database:
+    image: mariadb:11.4
+    env_file:
+      - .env.database.local
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    volumes:
+      - database_data:/var/lib/mysql
+    restart: unless-stopped
+
+volumes:
+  database_data:
+  uploads:
+  caddy_data:
+  caddy_config:

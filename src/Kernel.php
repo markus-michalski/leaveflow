@@ -13,10 +13,21 @@ declare(strict_types=1);
 
 namespace App;
 
+use App\Infrastructure\Runtime\ProductionSecretGuard;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\HttpKernel\Kernel as BaseKernel;
 
 class Kernel extends BaseKernel
 {
     use MicroKernelTrait;
+
+    public function boot(): void
+    {
+        ProductionSecretGuard::assertConfigured(
+            $this->environment,
+            $_SERVER['APP_SECRET'] ?? $_ENV['APP_SECRET'] ?? null,
+        );
+
+        parent::boot();
+    }
 }

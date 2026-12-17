@@ -8,9 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Nothing yet
+- `compose.prod.yaml` for production: hardened app container (`cap_drop: ALL` with only `NET_BIND_SERVICE`, `no-new-privileges`, port bound to `127.0.0.1`), worker services for the async transport and both schedules, and MariaDB. The Dockerfile has a `stage` target next to `prod`; both bake the compiled assets and the Composer dependencies into the image, and the vendor layer survives code changes. The `prod` environment refuses to start with an empty `APP_SECRET`. `symfonycasts/tailwind-bundle` is now a regular dependency because the `prod` image needs it to build the stylesheet (#239)
 
 ### Changed
+- All published ports of the development stack, including OpenLDAP, are bound to `127.0.0.1`; the Docker build context no longer contains `tests/`, `.env.dev` and `.env.test` (#239)
 - All Symfony components on the 8.2 release line (8.2.2); scheb/2fa 8.10.0, Guzzle 8.8.1 and further dependency updates (doctrine/migrations 3.10, monolog 3.14, league/oauth2-client 2.10, firebase/php-jwt 7.3). Dependabot keeps Symfony on the pinned line (#232)
 - CI runs `composer audit` and smoke tests (container, Twig, translations, Doctrine mapping); PHPStan now checks level 9. New `make audit` and `make smoke` targets, both part of `make ci` (#233)
 - Scheduler workers: both schedules keep their last run in the cache and hold a lock (new dependency `symfony/lock`, new env variable `LOCK_DSN`, default `flock`; login throttling does not use it). A job that fell due while no worker ran (restart, short outage) runs when the next worker starts, and two workers no longer run the same job twice. Workers on several hosts need a shared lock store and a shared `cache.app`. The deployment guide now recommends long-running systemd workers (with a restart after every deploy and an upgrade path from the timer units) instead of a worker started every minute (#236)
