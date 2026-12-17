@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Admin\DepartmentAdminService;
 use App\Application\Input\InputValue;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Department;
@@ -20,7 +21,6 @@ use App\Domain\Entity\Employee;
 use App\Domain\Repository\CompanyRepository;
 use App\Domain\Repository\DepartmentRepository;
 use App\Presentation\Form\DepartmentType;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -35,7 +35,7 @@ final class AdminDepartmentController extends AbstractController
     public function __construct(
         private readonly DepartmentRepository $departmentRepository,
         private readonly CompanyRepository $companyRepository,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly DepartmentAdminService $departments,
         private readonly TranslatorInterface $translator,
     ) {
     }
@@ -85,8 +85,7 @@ final class AdminDepartmentController extends AbstractController
                 $department->deactivate();
             }
 
-            $this->entityManager->persist($department);
-            $this->entityManager->flush();
+            $this->departments->create($department);
 
             $this->addFlash('success', $this->translator->trans('admin.departments.flash.created', ['%name%' => $department->getName()]));
 
@@ -138,7 +137,7 @@ final class AdminDepartmentController extends AbstractController
                 $department->deactivate();
             }
 
-            $this->entityManager->flush();
+            $this->departments->save($department);
 
             $this->addFlash('success', $this->translator->trans('admin.departments.flash.updated', ['%name%' => $department->getName()]));
 
@@ -168,7 +167,7 @@ final class AdminDepartmentController extends AbstractController
             $flashKey = 'admin.departments.flash.activated';
         }
 
-        $this->entityManager->flush();
+        $this->departments->save($department);
         $this->addFlash('success', $this->translator->trans($flashKey, ['%name%' => $department->getName()]));
 
         return $this->redirectToRoute('app_admin_department_index');
@@ -183,8 +182,7 @@ final class AdminDepartmentController extends AbstractController
         }
 
         $name = $department->getName();
-        $this->entityManager->remove($department);
-        $this->entityManager->flush();
+        $this->departments->delete($department);
 
         $this->addFlash('success', $this->translator->trans('admin.departments.flash.deleted', ['%name%' => $name]));
 

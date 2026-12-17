@@ -63,6 +63,7 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: 'Werksferien',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
 
         self::assertSame($this->acme, $period->getCompany());
@@ -80,6 +81,7 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-07-01'),
             endDate: new \DateTimeImmutable('2026-07-14'),
             reason: 'Release-Freeze',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
             department: $this->engineering,
         );
 
@@ -95,6 +97,7 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-12-23 14:30:00'),
             endDate: new \DateTimeImmutable('2026-12-31 22:59:59'),
             reason: 'Werksferien',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
 
         self::assertSame('2026-12-23 00:00:00', $period->getStartDate()->format('Y-m-d H:i:s'));
@@ -109,6 +112,7 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-05-01'),
             endDate: new \DateTimeImmutable('2026-05-01'),
             reason: 'Tag der Arbeit — geschlossen',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
 
         self::assertEquals($period->getStartDate(), $period->getEndDate());
@@ -125,6 +129,7 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-12-31'),
             endDate: new \DateTimeImmutable('2026-12-23'),
             reason: 'invalid',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
     }
 
@@ -139,6 +144,7 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: '   ',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
     }
 
@@ -165,6 +171,7 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: 'invalid scope',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
             department: $foreignDept,
         );
     }
@@ -177,6 +184,7 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: '  Werksferien  ',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
 
         self::assertSame('Werksferien', $period->getReason());
@@ -190,6 +198,7 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: 'Werksferien',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
 
         self::assertTrue($period->covers(new \DateTimeImmutable('2026-12-23')));
@@ -205,6 +214,7 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: 'Werksferien',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
 
         self::assertFalse($period->covers(new \DateTimeImmutable('2026-12-22')));
@@ -220,6 +230,7 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: 'Werksferien',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
 
         self::assertTrue($period->covers(new \DateTimeImmutable('2026-12-31 23:59:59')));
@@ -233,6 +244,7 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-07-01'),
             endDate: new \DateTimeImmutable('2026-07-14'),
             reason: 'Release-Freeze',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
             department: $this->engineering,
         );
 
@@ -248,10 +260,54 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-07-01'),
             endDate: new \DateTimeImmutable('2026-07-14'),
             reason: 'Release-Freeze',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
             department: $this->engineering,
         );
 
         self::assertFalse($period->appliesTo($sales));
+    }
+
+    #[Test]
+    public function constructorStampsCreatedAndUpdatedAtWithGivenNow(): void
+    {
+        $now = new \DateTimeImmutable('2026-03-04 10:15:00');
+
+        $period = new BlackoutPeriod(
+            company: $this->acme,
+            startDate: new \DateTimeImmutable('2026-12-23'),
+            endDate: new \DateTimeImmutable('2026-12-31'),
+            reason: 'Werksferien',
+            now: $now,
+        );
+
+        self::assertSame($now, $period->getCreatedAt());
+        self::assertSame($now, $period->getUpdatedAt());
+    }
+
+    #[Test]
+    public function updateStampsUpdatedAtWithGivenNowAndKeepsCreatedAt(): void
+    {
+        $createdAt = new \DateTimeImmutable('2026-03-04 10:15:00');
+        $period = new BlackoutPeriod(
+            company: $this->acme,
+            startDate: new \DateTimeImmutable('2026-12-23'),
+            endDate: new \DateTimeImmutable('2026-12-31'),
+            reason: 'Werksferien',
+            now: $createdAt,
+        );
+
+        $updatedAt = new \DateTimeImmutable('2026-05-06 08:00:00');
+        $period->update(
+            startDate: new \DateTimeImmutable('2026-12-24'),
+            endDate: new \DateTimeImmutable('2026-12-31'),
+            reason: 'Werksferien neu',
+            department: null,
+            now: $updatedAt,
+        );
+
+        self::assertSame($createdAt, $period->getCreatedAt());
+        self::assertSame($updatedAt, $period->getUpdatedAt());
+        self::assertSame('Werksferien neu', $period->getReason());
     }
 
     #[Test]
@@ -262,6 +318,7 @@ final class BlackoutPeriodTest extends TestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: 'Werksferien',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
 
         self::assertTrue($period->appliesTo($this->engineering));

@@ -65,8 +65,8 @@ final readonly class StatisticsService
         string $orphanLabel = 'Ohne Abteilung',
     ): DashboardSnapshot {
         $now = \DateTimeImmutable::createFromInterface($this->clock->now())->setTime(0, 0);
-        $rangeStart = (new \DateTimeImmutable())->setDate($year, 1, 1)->setTime(0, 0);
-        $yearEnd = (new \DateTimeImmutable())->setDate($year, 12, 31)->setTime(0, 0);
+        $rangeStart = new \DateTimeImmutable(\sprintf('%04d-01-01', $year));
+        $yearEnd = new \DateTimeImmutable(\sprintf('%04d-12-31', $year));
         $rangeEnd = $year === (int) $now->format('Y') && $now < $yearEnd ? $now : $yearEnd;
 
         $activeEmployees = $this->filterActiveInRange(

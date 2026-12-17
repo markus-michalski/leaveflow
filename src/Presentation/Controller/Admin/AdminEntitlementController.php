@@ -14,13 +14,13 @@ declare(strict_types=1);
 namespace App\Presentation\Controller\Admin;
 
 use App\Application\Approval\ApprovalConflictException;
+use App\Application\Entitlement\EntitlementAdminService;
 use App\Application\Entitlement\EntitlementDeletionServiceInterface;
 use App\Application\Input\InputValue;
 use App\Domain\Calculator\ProRataEntitlementCalculator;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveEntitlement;
-use App\Domain\Entity\LeaveEntitlementAuditEntry;
 use App\Domain\Entity\User;
 use App\Domain\Enum\LeaveEntitlementType;
 use App\Domain\Repository\CompanyRepository;
@@ -31,7 +31,6 @@ use App\Presentation\Form\LeaveEntitlementExpiresAtFormType;
 use App\Presentation\Form\LeaveEntitlementFormType;
 use App\Presentation\Form\LeaveEntitlementGrantedHoursFormType;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
-use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
@@ -51,7 +50,7 @@ final class AdminEntitlementController extends AbstractController
         private readonly CompanyRepository $companyRepository,
         private readonly EmployeeRepository $employeeRepository,
         private readonly LeaveEntitlementAuditEntryRepository $auditRepository,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly EntitlementAdminService $entitlements,
         private readonly TranslatorInterface $translator,
         private readonly ClockInterface $clock,
         private readonly ProRataEntitlementCalculator $proRataCalculator,
@@ -68,7 +67,7 @@ final class AdminEntitlementController extends AbstractController
         // don't have to scroll past years of history every visit. Explicit
         // `?year=all` shows everything; `?year=2026` shows just that year.
         $availableYears = $this->repository->findAvailableYears($company);
-        $currentYear = (int) (new \DateTimeImmutable())->format('Y');
+        $currentYear = (int) $this->clock->now()->format('Y');
 
         $yearParam = $request->query->get('year');
         $selectedYear = match (true) {
@@ -79,7 +78,7 @@ final class AdminEntitlementController extends AbstractController
 
         return $this->render('admin/entitlements/index.html.twig', [
             'entries' => $this->repository->findByCompanyAndYear($company, $selectedYear),
-            'today' => new \DateTimeImmutable('today'),
+            'today' => $this->clock->now()->setTime(0, 0),
             'availableYears' => $availableYears,
             'selectedYear' => $selectedYear,
             'currentYear' => $currentYear,
@@ -95,7 +94,7 @@ final class AdminEntitlementController extends AbstractController
         $selectedYear = match (true) {
             'all' === $yearParam => null,
             \is_string($yearParam) && '' !== $yearParam && ctype_digit($yearParam) => (int) $yearParam,
-            default => (int) (new \DateTimeImmutable())->format('Y'),
+            default => (int) $this->clock->now()->format('Y'),
         };
 
         $entries = $this->repository->findByCompanyAndYear($company, $selectedYear);
@@ -180,7 +179,7 @@ final class AdminEntitlementController extends AbstractController
         $company = $this->requireCompany();
         $form = $this->createForm(LeaveEntitlementFormType::class, null, ['company' => $company]);
         // Sensible defaults: current year, Regular type.
-        $form->get('year')->setData((int) (new \DateTimeImmutable())->format('Y'));
+        $form->get('year')->setData((int) $this->clock->now()->format('Y'));
         $form->get('type')->setData(LeaveEntitlementType::Regular);
         $form->handleRequest($request);
 
@@ -203,8 +202,7 @@ final class AdminEntitlementController extends AbstractController
 
             try {
                 $entry = new LeaveEntitlement($employee, $year, $type, $hoursGranted, $expiresAt);
-                $this->entityManager->persist($entry);
-                $this->entityManager->flush();
+                $this->entitlements->create($entry);
             } catch (UniqueConstraintViolationException) {
                 $form->addError(new FormError(
                     $this->translator->trans('admin.entitlements.flash.duplicate')
@@ -275,16 +273,7 @@ final class AdminEntitlementController extends AbstractController
             }
 
             try {
-                $entry->adjustExpiresAt($expiresAt);
-                $this->entityManager->persist(LeaveEntitlementAuditEntry::forExpiryAdjustment(
-                    entitlement: $entry,
-                    actor: $this->resolveAdminEmployee($company),
-                    oldExpiresAt: $oldExpiry,
-                    newExpiresAt: $expiresAt,
-                    occurredAt: $this->clock->now(),
-                    reason: $reason,
-                ));
-                $this->entityManager->flush();
+                $this->entitlements->adjustExpiry($entry, $expiresAt, $this->resolveAdminEmployee($company), $reason);
             } catch (OptimisticLockException) {
                 $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.conflict'));
 
@@ -345,16 +334,7 @@ final class AdminEntitlementController extends AbstractController
             }
 
             try {
-                $entry->adjustGrantedHours($newGrant);
-                $this->entityManager->persist(LeaveEntitlementAuditEntry::forHoursAdjustment(
-                    entitlement: $entry,
-                    actor: $this->resolveAdminEmployee($company),
-                    oldHoursGranted: $oldGrant,
-                    newHoursGranted: $newGrant,
-                    occurredAt: $this->clock->now(),
-                    reason: $reason,
-                ));
-                $this->entityManager->flush();
+                $this->entitlements->adjustGrantedHours($entry, $newGrant, $this->resolveAdminEmployee($company), $reason);
             } catch (OptimisticLockException) {
                 $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.conflict'));
 

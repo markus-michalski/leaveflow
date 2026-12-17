@@ -17,17 +17,21 @@ use App\Application\Security\SlackSignatureVerifier;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpFoundation\Request;
 
 #[CoversClass(SlackSignatureVerifier::class)]
 class SlackSignatureVerifierTest extends TestCase
 {
+    /** Fixed "now" of the mock clock: 2026-06-15 12:00:00 UTC. */
+    private const int NOW = 1781524800;
+
     private SlackSignatureVerifier $verifier;
     private string $secret;
 
     protected function setUp(): void
     {
-        $this->verifier = new SlackSignatureVerifier();
+        $this->verifier = new SlackSignatureVerifier(new MockClock('@'.self::NOW));
         $this->secret = 'test-signing-secret-abc123';
     }
 
@@ -46,7 +50,7 @@ class SlackSignatureVerifierTest extends TestCase
     #[Test]
     public function acceptsValidSignature(): void
     {
-        $timestamp = (string) time();
+        $timestamp = (string) self::NOW;
         $request = $this->buildRequest('command=/urlaub&text=request', $timestamp, $this->secret);
 
         self::assertTrue($this->verifier->verify($request, $this->secret));
@@ -55,7 +59,7 @@ class SlackSignatureVerifierTest extends TestCase
     #[Test]
     public function rejectsWrongSignature(): void
     {
-        $timestamp = (string) time();
+        $timestamp = (string) self::NOW;
         $request = $this->buildRequest('command=/urlaub', $timestamp, $this->secret);
         $request->headers->set('X-Slack-Signature', 'v0=invalidsignature');
 
@@ -65,7 +69,7 @@ class SlackSignatureVerifierTest extends TestCase
     #[Test]
     public function rejectsExpiredTimestamp(): void
     {
-        $oldTimestamp = (string) (time() - 400);
+        $oldTimestamp = (string) (self::NOW - 400);
         $request = $this->buildRequest('command=/urlaub', $oldTimestamp, $this->secret);
 
         self::assertFalse($this->verifier->verify($request, $this->secret));
@@ -84,7 +88,7 @@ class SlackSignatureVerifierTest extends TestCase
     public function rejectsMissingSignatureHeader(): void
     {
         $request = Request::create('/webhook/slack/commands', 'POST');
-        $request->headers->set('X-Slack-Request-Timestamp', (string) time());
+        $request->headers->set('X-Slack-Request-Timestamp', (string) self::NOW);
 
         self::assertFalse($this->verifier->verify($request, $this->secret));
     }
@@ -102,9 +106,29 @@ class SlackSignatureVerifierTest extends TestCase
     #[Test]
     public function acceptsRequestAtEdgeOfReplayWindow(): void
     {
-        $timestamp = (string) (time() - 299);
+        $timestamp = (string) (self::NOW - 299);
         $request = $this->buildRequest('body=test', $timestamp, $this->secret);
 
         self::assertTrue($this->verifier->verify($request, $this->secret));
+    }
+
+    #[Test]
+    public function acceptsRequestAtFutureEdgeOfReplayWindow(): void
+    {
+        $timestamp = (string) (self::NOW + 300);
+        $request = $this->buildRequest('body=test', $timestamp, $this->secret);
+
+        self::assertTrue($this->verifier->verify($request, $this->secret));
+    }
+
+    #[Test]
+    public function measuresTheReplayWindowAgainstTheInjectedClock(): void
+    {
+        // Validly signed and fresh relative to the clock's "now" — but the
+        // clock is a day later, so the request is a replay.
+        $verifier = new SlackSignatureVerifier(new MockClock('@'.(self::NOW + 86400)));
+        $request = $this->buildRequest('body=test', (string) self::NOW, $this->secret);
+
+        self::assertFalse($verifier->verify($request, $this->secret));
     }
 }

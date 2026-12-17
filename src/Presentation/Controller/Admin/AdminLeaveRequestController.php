@@ -22,7 +22,6 @@ use App\Domain\Enum\LeaveRequestStatus;
 use App\Domain\Repository\EmployeeRepository;
 use App\Domain\Repository\LeaveRequestRepository;
 use App\Presentation\Form\LeaveRequestTypeChangeFormType;
-use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
@@ -47,7 +46,6 @@ final class AdminLeaveRequestController extends AbstractController
         private readonly LeaveRequestRepository $repository,
         private readonly AdminTypeChangeService $typeChangeService,
         private readonly EmployeeRepository $employeeRepository,
-        private readonly EntityManagerInterface $entityManager,
         private readonly TranslatorInterface $translator,
     ) {
     }
@@ -126,7 +124,6 @@ final class AdminLeaveRequestController extends AbstractController
                     $reason,
                     $this->resolveAdminEmployee($company),
                 );
-                $this->entityManager->flush();
             } catch (OptimisticLockException) {
                 // Someone else changed the request or an entitlement at the
                 // same time; the EntityManager is closed, so leave the form.

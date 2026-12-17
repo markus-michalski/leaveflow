@@ -1,15 +1,33 @@
 # Deptrac — architecture boundaries
 # Enforces a layered architecture across LeaveFlow's src/.
 #
-# Layers (inside-out):
-#   Domain          — pure business logic, no framework deps
-#   Application     — use cases, orchestration
-#   Infrastructure  — Symfony/Doctrine integration
+# Own layers (inside-out):
+#   Domain          — entities, value objects, calculators, repositories
+#                     (repositories extend Doctrine's ServiceEntityRepository)
+#   Application     — use cases, orchestration; owns flush() and transactions
+#   Infrastructure  — Symfony/Doctrine integration, adapters for Application ports
 #   Presentation    — controllers, forms, Twig extensions
-#   Vendor          — catch-all for framework/library code (Symfony, Doctrine, etc.)
+#   Kernel          — App\Kernel, may wire everything
+#
+# Third-party layers:
+#   EntityManager   — the Doctrine unit of work: EntityManager(Interface),
+#                     UnitOfWork, DBAL Connection, ObjectManager,
+#                     ManagerRegistry. Writes and transaction
+#                     boundaries go through Application services, so
+#                     Presentation must not depend on it.
+#   Doctrine        — every other Doctrine class: mapping attributes,
+#                     collections, query builder, DBAL/ORM exceptions,
+#                     migrations
+#   Vendor          — all other libraries used in src/ (Symfony, Twig, PSR,
+#                     OAuth/2FA/PDF/QR/iCal/OpenAPI packages, …)
 #
 # Dependencies point inward: Presentation → Application → Domain.
-# Infrastructure is allowed to implement Domain ports (Dependency Inversion).
+# Infrastructure may implement Application/Domain ports (Dependency Inversion);
+# Presentation must not use Infrastructure directly.
+#
+# Every dependency must hit a layer: run with --fail-on-uncovered (see the
+# Makefile `deptrac` target and the CI workflow), so a new library has to be
+# added to a layer here before it can be used.
 
 parameters:
     paths:
@@ -31,10 +49,8 @@ parameters:
 
         - name: Infrastructure
           collectors:
-              - type: bool
-                must:
-                    - type: directory
-                      value: src/Infrastructure/.*
+              - type: directory
+                value: src/Infrastructure/.*
 
         - name: Presentation
           collectors:
@@ -44,32 +60,54 @@ parameters:
         - name: Kernel
           collectors:
               - type: classLike
-                value: App\\Kernel
+                value: ^App\\Kernel$
 
-        - name: Vendor
+        - name: EntityManager
+          collectors:
+              - type: classLike
+                value: ^Doctrine\\(ORM\\(EntityManager|EntityManagerInterface|Decorator\\EntityManagerDecorator|UnitOfWork)|DBAL\\Connection|Persistence\\(ObjectManager|ManagerRegistry|AbstractManagerRegistry)|Bundle\\DoctrineBundle\\Registry)$
+
+        - name: Doctrine
           collectors:
               - type: bool
                 must:
                     - type: classLike
-                      value: ^(Symfony|Doctrine|Psr|Twig|Composer|Monolog|Dama)\\.*
+                      value: ^Doctrine\\
+                must_not:
+                    - type: layer
+                      value: EntityManager
+
+        - name: Vendor
+          collectors:
+              - type: classLike
+                value: ^(Symfony|SymfonyCasts|Psr|Twig|Composer|Monolog|Dama|KnpU|TheNetworg|League\\OAuth2|Scheb|Endroid|Dompdf|Eluceo|OpenApi|Nelmio)\\
 
     ruleset:
         Domain:
             - Vendor
+            - Doctrine
+            - EntityManager
         Application:
             - Domain
             - Vendor
+            - Doctrine
+            - EntityManager
         Infrastructure:
             - Domain
             - Application
             - Vendor
+            - Doctrine
+            - EntityManager
         Presentation:
             - Domain
             - Application
             - Vendor
+            - Doctrine
         Kernel:
             - Domain
             - Application
             - Infrastructure
             - Presentation
             - Vendor
+            - Doctrine
+            - EntityManager

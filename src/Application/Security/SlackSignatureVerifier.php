@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Application\Security;
 
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -30,6 +31,11 @@ final readonly class SlackSignatureVerifier
 {
     private const int REPLAY_WINDOW_SECONDS = 300;
 
+    public function __construct(
+        private ClockInterface $clock,
+    ) {
+    }
+
     public function verify(Request $request, string $signingSecret): bool
     {
         $timestamp = (string) $request->headers->get('X-Slack-Request-Timestamp', '');
@@ -43,7 +49,7 @@ final readonly class SlackSignatureVerifier
             return false;
         }
 
-        $age = abs(time() - (int) $timestamp);
+        $age = abs($this->clock->now()->getTimestamp() - (int) $timestamp);
         if ($age > self::REPLAY_WINDOW_SECONDS) {
             return false;
         }

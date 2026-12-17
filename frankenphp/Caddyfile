@@ -29,5 +29,9 @@
 
 	{$CADDY_SERVER_EXTRA_DIRECTIVES}
 
+	# Classic mode: every request boots a fresh kernel. Worker mode
+	# (`php_server { worker ... }`) stays off until the stateful services
+	# implement ResetInterface, so FRANKENPHP_* worker settings have no
+	# effect here (docs/DEPLOYMENT.md).
 	php_server
 }

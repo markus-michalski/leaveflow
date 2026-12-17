@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
-use App\Application\Employee\EmployeeExitService;
+use App\Application\Admin\EmployeeAdminService;
 use App\Application\Input\InputValue;
 use App\Domain\Calculator\ProRataEntitlementCalculator;
 use App\Domain\Entity\Company;
@@ -28,7 +28,6 @@ use App\Domain\Repository\EmployeeRepository;
 use App\Domain\Repository\LeaveRequestRepository;
 use App\Domain\ValueObject\WorkSchedule;
 use App\Presentation\Form\EmployeeExitFormType;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Form\FormInterface;
@@ -46,9 +45,8 @@ final class AdminEmployeeController extends AbstractController
         private readonly EmployeeRepository $employeeRepository,
         private readonly CompanyRepository $companyRepository,
         private readonly LeaveRequestRepository $leaveRequestRepository,
-        private readonly EntityManagerInterface $entityManager,
         private readonly TranslatorInterface $translator,
-        private readonly EmployeeExitService $exitService,
+        private readonly EmployeeAdminService $employees,
         private readonly ProRataEntitlementCalculator $proRataCalculator,
         private readonly ClockInterface $clock,
     ) {
@@ -108,8 +106,7 @@ final class AdminEmployeeController extends AbstractController
                     $employee->updateProbationEndsAt($this->optionalDate($form, 'probationEndsAt'));
                     $employee->assignToDepartment($this->optionalDepartment($form));
 
-                    $this->entityManager->persist($employee);
-                    $this->entityManager->flush();
+                    $this->employees->create($employee);
 
                     $this->addFlash('success', $this->translator->trans(
                         'admin.employees.flash.created',
@@ -174,7 +171,7 @@ final class AdminEmployeeController extends AbstractController
                     $employee->updateProbationEndsAt($this->optionalDate($form, 'probationEndsAt'));
                     $employee->assignToDepartment($this->optionalDepartment($form));
 
-                    $this->entityManager->flush();
+                    $this->employees->save($employee);
 
                     $this->addFlash('success', $this->translator->trans(
                         'admin.employees.flash.updated',
@@ -224,8 +221,7 @@ final class AdminEmployeeController extends AbstractController
             $handling = $form->get('exitLeaveHandling')->getData();
 
             try {
-                $exitSummary = $this->exitService->execute($employee, $exitDate, $handling);
-                $this->entityManager->flush();
+                $exitSummary = $this->employees->exit($employee, $exitDate, $handling);
 
                 $this->addFlash('success', $this->translator->trans(
                     'admin.employees.flash.exited',

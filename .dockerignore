@@ -1,7 +1,13 @@
+# Build context for the stage and prod images. Everything below is either
+# rebuilt inside the image (vendor, assets, cache) or not needed at runtime.
+# The dev image mounts the source instead and copies nothing from here.
+
 # VCS
 .git
 .gitignore
 .gitattributes
+.githooks
+.github
 
 # Local Claude context (never into image)
 CLAUDE.md
@@ -10,42 +16,68 @@ CLAUDE.md
 # IDE / editor
 .idea
 .vscode
+.editorconfig
 *.swp
 *.swo
 
-# Symfony runtime dirs
-var/cache/*
-var/log/*
-var/share/*
-!var/cache/.gitkeep
-!var/log/.gitkeep
+# Symfony runtime dirs (cache, logs, Tailwind binary + build output)
+var
 
-# Dependencies (installed inside container)
+# Dependencies (installed inside the image)
 vendor
 node_modules
 
-# Asset Mapper build output
+# Asset Mapper and bundle assets (built inside the image)
 public/assets
+public/bundles
 assets/vendor
 
-# Test artifacts
+# User uploads are data, not code
+public/uploads/*
+!public/uploads/.gitkeep
+
+# Tests and test tooling
+tests
+phpunit.dist.xml
+phpunit.xml
 .phpunit.cache
-coverage
 .phpunit.result.cache
+coverage
+coverage.xml
 
-# PHPStan cache
-var/phpstan
+# Static analysis and code style
+phpstan.dist.neon
+deptrac.yaml
+.deptrac.cache
+.php-cs-fixer.dist.php
+.php-cs-fixer.php
+.php-cs-fixer.cache
 
-# Env
+# Env: only the committed .env defaults go into the image. Secrets come
+# from the container environment; dev/test values stay out.
 .env.local
+.env.local.php
 .env.*.local
+.env.dev
+.env.test
+
+# Docker / Compose files and local service fixtures
+Dockerfile
+.dockerignore
+compose*.yaml
+docker
+
+# Dev tooling and project docs (stay out of the image)
+Makefile
+bruno
+docs
+logs
+CHANGELOG.md
+CLA.md
+CODE_OF_CONDUCT.md
+CONTRIBUTING.md
+.php-version
 
 # OS
 .DS_Store
 Thumbs.db
-
-# Docs (stay out of prod image)
-docs
-
-# PHP-CS-Fixer cache
-.php-cs-fixer.cache

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Admin\HolidayOverrideAdminService;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\HolidayOverride;
 use App\Domain\Entity\Location;
@@ -22,7 +23,6 @@ use App\Domain\Repository\CompanyRepository;
 use App\Domain\Repository\HolidayOverrideRepository;
 use App\Presentation\Form\HolidayOverrideType;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -37,7 +37,7 @@ final class AdminHolidayOverrideController extends AbstractController
     public function __construct(
         private readonly HolidayOverrideRepository $repository,
         private readonly CompanyRepository $companyRepository,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly HolidayOverrideAdminService $overrides,
         private readonly TranslatorInterface $translator,
     ) {
     }
@@ -88,8 +88,7 @@ final class AdminHolidayOverrideController extends AbstractController
             $override = new HolidayOverride($company, $state, $date, $name, $type, $location);
 
             try {
-                $this->entityManager->persist($override);
-                $this->entityManager->flush();
+                $this->overrides->create($override);
             } catch (UniqueConstraintViolationException) {
                 $form->addError(new \Symfony\Component\Form\FormError(
                     $this->translator->trans('admin.holidays.override.flash.duplicate')
@@ -157,7 +156,7 @@ final class AdminHolidayOverrideController extends AbstractController
             $override->update($state, $date, $name, $type, $location);
 
             try {
-                $this->entityManager->flush();
+                $this->overrides->save($override);
             } catch (UniqueConstraintViolationException) {
                 $form->addError(new \Symfony\Component\Form\FormError(
                     $this->translator->trans('admin.holidays.override.flash.duplicate')
@@ -190,8 +189,7 @@ final class AdminHolidayOverrideController extends AbstractController
             throw $this->createAccessDeniedException('Invalid CSRF token.');
         }
 
-        $this->entityManager->remove($override);
-        $this->entityManager->flush();
+        $this->overrides->delete($override);
 
         $this->addFlash('success', $this->translator->trans('admin.holidays.override.flash.deleted'));
 

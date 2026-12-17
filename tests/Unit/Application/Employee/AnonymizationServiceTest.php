@@ -22,6 +22,7 @@ use App\Domain\Entity\User;
 use App\Domain\Enum\UserRole;
 use App\Domain\Repository\EmployeeRepository;
 use App\Domain\ValueObject\WorkSchedule;
+use App\Tests\Support\EntityManagerCallLog;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -141,6 +142,39 @@ final class AnonymizationServiceTest extends TestCase
         $this->expectExceptionMessage('already anonymized');
 
         $this->service->anonymize($employee);
+    }
+
+    #[Test]
+    public function anonymizeInTransactionRunsTheAnonymizationInsideOneCommittedTransaction(): void
+    {
+        $entityManager = $this->createStub(EntityManagerInterface::class);
+        $log = EntityManagerCallLog::attachTo($entityManager);
+        $service = new AnonymizationService($this->repository, $entityManager, new MockClock(new \DateTimeImmutable('2026-05-21')));
+        $employee = $this->buildExitedEmployee('2019-01-01', '2023-01-15', id: 42);
+
+        $service->anonymizeInTransaction($employee);
+
+        self::assertTrue($employee->isAnonymized());
+        self::assertSame('begin', $log->names()[0] ?? null);
+        self::assertSame('commit', $log->names()[\count($log->names()) - 1]);
+    }
+
+    #[Test]
+    public function anonymizeInTransactionRollsBackAndRethrowsWhenNotDue(): void
+    {
+        $entityManager = $this->createStub(EntityManagerInterface::class);
+        $log = EntityManagerCallLog::attachTo($entityManager);
+        $service = new AnonymizationService($this->repository, $entityManager, new MockClock(new \DateTimeImmutable('2026-05-21')));
+        $employee = $this->buildExitedEmployee('2022-01-01', '2024-12-01', id: 5);
+
+        try {
+            $service->anonymizeInTransaction($employee);
+            self::fail('A not-due anonymization must be refused.');
+        } catch (AnonymizationNotDueException) {
+        }
+
+        self::assertSame('rollback', $log->names()[\count($log->names()) - 1]);
+        self::assertNotContains('commit', $log->names());
     }
 
     #[Test]

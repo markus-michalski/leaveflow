@@ -15,6 +15,7 @@ namespace App\Infrastructure\Console;
 
 use App\Application\Entitlement\YearTransitionServiceInterface;
 use App\Application\Entitlement\YearTransitionStatus;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -38,8 +39,10 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 )]
 final class YearTransitionCommand extends Command
 {
-    public function __construct(private readonly YearTransitionServiceInterface $service)
-    {
+    public function __construct(
+        private readonly YearTransitionServiceInterface $service,
+        private readonly ClockInterface $clock,
+    ) {
         parent::__construct();
     }
 
@@ -66,7 +69,7 @@ final class YearTransitionCommand extends Command
 
         $yearOption = $input->getOption('year');
         if (null === $yearOption) {
-            $sourceYear = (int) (new \DateTimeImmutable())->format('Y') - 1;
+            $sourceYear = (int) $this->clock->now()->format('Y') - 1;
         } elseif (\is_string($yearOption) && 1 === preg_match('/^[1-9]\d{3}\z/', $yearOption)) {
             $sourceYear = (int) $yearOption;
         } else {

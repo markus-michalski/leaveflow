@@ -19,7 +19,6 @@ use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
 use App\Domain\Repository\CompanyRepository;
 use App\Domain\Repository\EmployeeRepository;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -36,7 +35,6 @@ final class AdminAnonymizationController extends AbstractController
         private readonly AnonymizationService $anonymizationService,
         private readonly EmployeeRepository $employeeRepository,
         private readonly CompanyRepository $companyRepository,
-        private readonly EntityManagerInterface $entityManager,
         private readonly ClockInterface $clock,
         private readonly TranslatorInterface $translator,
     ) {
@@ -66,9 +64,7 @@ final class AdminAnonymizationController extends AbstractController
         $this->assertSameCompany($employee);
 
         try {
-            $this->entityManager->wrapInTransaction(function () use ($employee): void {
-                $this->anonymizationService->anonymize($employee);
-            });
+            $this->anonymizationService->anonymizeInTransaction($employee);
 
             $this->addFlash(
                 'success',

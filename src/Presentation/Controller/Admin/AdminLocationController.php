@@ -13,13 +13,13 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Admin\LocationAdminService;
 use App\Application\Input\InputValue;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Location;
 use App\Domain\Repository\CompanyRepository;
 use App\Domain\Repository\LocationRepository;
 use App\Presentation\Form\LocationType;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -34,7 +34,7 @@ final class AdminLocationController extends AbstractController
     public function __construct(
         private readonly LocationRepository $locationRepository,
         private readonly CompanyRepository $companyRepository,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly LocationAdminService $locations,
         private readonly TranslatorInterface $translator,
     ) {
     }
@@ -68,8 +68,7 @@ final class AdminLocationController extends AbstractController
             ];
 
             $location = new Location($company, $data['name'], $data['country'], $data['federalState'], $data['city']);
-            $this->entityManager->persist($location);
-            $this->entityManager->flush();
+            $this->locations->create($location);
 
             $this->addFlash('success', $this->translator->trans('admin.locations.flash.created', ['%name%' => $location->getName()]));
 
@@ -102,7 +101,7 @@ final class AdminLocationController extends AbstractController
                 InputValue::string($form->get('federalState')->getData()),
                 InputValue::string($form->get('city')->getData()),
             );
-            $this->entityManager->flush();
+            $this->locations->save($location);
 
             $this->addFlash('success', $this->translator->trans('admin.locations.flash.updated', ['%name%' => $location->getName()]));
 

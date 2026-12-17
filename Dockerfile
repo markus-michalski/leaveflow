@@ -71,17 +71,78 @@ ENV XDEBUG_MODE=off
 
 USER app
 
-# --- Production stage (placeholder for now, fleshed out near v1.0) -----
+# --- Baked application stages (stage, prod) -----------------------------
+# Both stages bake the code, the Composer dependencies and the compiled
+# assets into the image. They run as root: FrankenPHP binds ports 80/443,
+# and compose.prod.yaml drops every capability except NET_BIND_SERVICE.
+# Without CAP_DAC_OVERRIDE root can only write what root owns, so /app,
+# everything below it, /data/caddy and /config/caddy are root-owned, and so
+# are the entrypoint and the server configuration: a process with a lower
+# privilege level cannot change what root runs at the next start.
+#
+# Layer order: composer.json/lock first, so a code change does not throw
+# away the vendor layer. Composer packages and the Tailwind binary live in
+# BuildKit cache mounts and never end up in the image.
+#
+# The build steps boot the kernel. The kernel refuses to boot without
+# APP_SECRET (AppSecretGuard) in every environment, so they get a throwaway
+# value. It is exported inside the RUN shell only: it is not an image
+# ENV and `composer dump-env` runs before it is set, so the runtime value
+# still has to come from the environment.
+
+# --- Staging stage ----------------------------------------------------
+# Like prod, but with dev dependencies and APP_ENV=dev (web profiler,
+# debug toolbar). No source mount: what was built is what runs.
+FROM base AS stage
+
+ENV APP_ENV=dev
+
+COPY composer.json composer.lock symfony.lock ./
+RUN --mount=type=cache,target=/tmp/composer-cache \
+    COMPOSER_CACHE_DIR=/tmp/composer-cache COMPOSER_ALLOW_SUPERUSER=1 \
+    composer install --no-scripts --no-autoloader --prefer-dist --no-interaction --no-progress
+
+COPY . .
+
+RUN --mount=type=cache,target=/app/var/tailwind \
+    set -eux; \
+    export COMPOSER_ALLOW_SUPERUSER=1; \
+    composer dump-autoload --optimize; \
+    composer dump-env dev; \
+    export APP_SECRET=build-only-not-used-at-runtime; \
+    php bin/console assets:install public; \
+    php bin/console importmap:install; \
+    php bin/console tailwind:build --minify; \
+    php bin/console asset-map:compile; \
+    php bin/console cache:warmup; \
+    mkdir -p var/log var/share; \
+    chown -R root:root /data/caddy /config/caddy; \
+    chown root:root /app /usr/local/bin/docker-entrypoint /etc/caddy/Caddyfile "$PHP_INI_DIR/conf.d/app.ini"
+
+# --- Production stage ---------------------------------------------------
 FROM base AS prod
 
 ENV APP_ENV=prod
 ENV APP_DEBUG=0
 
-COPY --chown=app:app . /app
+COPY composer.json composer.lock symfony.lock ./
+RUN --mount=type=cache,target=/tmp/composer-cache \
+    COMPOSER_CACHE_DIR=/tmp/composer-cache COMPOSER_ALLOW_SUPERUSER=1 \
+    composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --no-progress
 
-RUN composer install --no-dev --optimize-autoloader --no-interaction --no-progress \
-    && composer dump-env prod \
-    && php bin/console cache:clear \
-    && php bin/console cache:warmup
+COPY . .
 
-USER app
+RUN --mount=type=cache,target=/app/var/tailwind \
+    set -eux; \
+    export COMPOSER_ALLOW_SUPERUSER=1; \
+    composer dump-autoload --no-dev --classmap-authoritative; \
+    composer dump-env prod; \
+    export APP_SECRET=build-only-not-used-at-runtime; \
+    php bin/console assets:install public; \
+    php bin/console importmap:install; \
+    php bin/console tailwind:build --minify; \
+    php bin/console asset-map:compile; \
+    php bin/console cache:warmup; \
+    mkdir -p var/log var/share; \
+    chown -R root:root /data/caddy /config/caddy; \
+    chown root:root /app /usr/local/bin/docker-entrypoint /etc/caddy/Caddyfile "$PHP_INI_DIR/conf.d/app.ini"

@@ -93,6 +93,7 @@ final class BlackoutPeriodCheckerTest extends TestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: 'Werksferien',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
         $repo = $this->createStub(BlackoutPeriodRepository::class);
         $repo->method('findOverlapping')->willReturn([$blackout]);
@@ -152,12 +153,14 @@ final class BlackoutPeriodCheckerTest extends TestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: 'Werksferien',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
         $b2 = new BlackoutPeriod(
             company: $this->acme,
             startDate: new \DateTimeImmutable('2026-12-29'),
             endDate: new \DateTimeImmutable('2027-01-05'),
             reason: 'Release-Freeze',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
             department: $this->engineering,
         );
 

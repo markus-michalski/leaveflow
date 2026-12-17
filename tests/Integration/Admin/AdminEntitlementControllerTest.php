@@ -31,11 +31,14 @@ use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 final class AdminEntitlementControllerTest extends WebTestCase
 {
+    use ClockSensitiveTrait;
+
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private Company $company;
@@ -228,7 +231,9 @@ final class AdminEntitlementControllerTest extends WebTestCase
     #[Test]
     public function indexDefaultsToCurrentYear(): void
     {
-        $currentYear = (int) (new \DateTimeImmutable())->format('Y');
+        // A year other than the real one proves the controller asks the clock.
+        self::mockTime('2031-06-15 12:00:00');
+        $currentYear = 2031;
         $previousYear = $currentYear - 1;
 
         $previous = $this->createEntitlement($previousYear, LeaveEntitlementType::Regular, 240.0, null);
@@ -241,6 +246,21 @@ final class AdminEntitlementControllerTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('[data-testid="entitlement-row-'.$current->getId().'"]');
         self::assertSelectorNotExists('[data-testid="entitlement-row-'.$previous->getId().'"]');
+    }
+
+    #[Test]
+    public function newFormDefaultsYearToTheClocksYear(): void
+    {
+        self::mockTime('2031-06-15 12:00:00');
+        $this->loginAs('admin@leaveflow.test');
+
+        $crawler = $this->client->request('GET', '/admin/entitlements/new');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(
+            '2031',
+            $crawler->filter('form[data-testid="admin-entitlement-form"] input[name$="[year]"]')->attr('value'),
+        );
     }
 
     #[Test]
@@ -276,7 +296,9 @@ final class AdminEntitlementControllerTest extends WebTestCase
     #[Test]
     public function indexInvalidYearFallsBackToCurrentYear(): void
     {
-        $currentYear = (int) (new \DateTimeImmutable())->format('Y');
+        // A year other than the real one proves the controller asks the clock.
+        self::mockTime('2031-06-15 12:00:00');
+        $currentYear = 2031;
         $current = $this->createEntitlement($currentYear, LeaveEntitlementType::Regular, 240.0, null);
         $previous = $this->createEntitlement($currentYear - 1, LeaveEntitlementType::Regular, 240.0, null);
         $this->em->flush();
@@ -293,7 +315,9 @@ final class AdminEntitlementControllerTest extends WebTestCase
     #[Test]
     public function yearDropdownContainsAvailableYearsAndCurrentYear(): void
     {
-        $currentYear = (int) (new \DateTimeImmutable())->format('Y');
+        // A year other than the real one proves the controller asks the clock.
+        self::mockTime('2031-06-15 12:00:00');
+        $currentYear = 2031;
         // Seed two non-current years so the dropdown's option set is well-defined.
         $this->createEntitlement(2024, LeaveEntitlementType::Regular, 240.0, null);
         $this->createEntitlement(2025, LeaveEntitlementType::Regular, 240.0, null);

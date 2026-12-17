@@ -155,8 +155,8 @@ class LeaveRequestRepository extends ServiceEntityRepository
             // DQL doesn't ship a portable YEAR() function — use a half-open
             // range on startDate instead. Cross-year requests are bucketed by
             // their start; matches the user expectation when they pick "2026".
-            $start = (new \DateTimeImmutable())->setDate($year, 1, 1)->setTime(0, 0);
-            $end = (new \DateTimeImmutable())->setDate($year + 1, 1, 1)->setTime(0, 0);
+            $start = new \DateTimeImmutable(\sprintf('%04d-01-01', $year));
+            $end = new \DateTimeImmutable(\sprintf('%04d-01-01', $year + 1));
             $qb->andWhere('r.startDate >= :year_start')
                 ->andWhere('r.startDate < :year_end')
                 ->setParameter('year_start', $start)

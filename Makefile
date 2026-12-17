@@ -99,8 +99,8 @@ cs-fix: ## PHP-CS-Fixer apply fixes
 	$(EXEC) vendor/bin/php-cs-fixer fix
 
 .PHONY: deptrac
-deptrac: ## Deptrac architecture check
-	$(EXEC) vendor/bin/deptrac analyse --no-progress
+deptrac: ## Deptrac architecture check (fails on violations and uncovered dependencies)
+	$(EXEC) vendor/bin/deptrac analyse --no-progress --report-uncovered --fail-on-uncovered
 
 .PHONY: audit
 audit: ## composer audit against the lock file
@@ -109,7 +109,8 @@ audit: ## composer audit against the lock file
 .PHONY: smoke
 smoke: ## Smoke tests: container, Twig, translations, Doctrine mapping
 	$(EXEC) bin/console lint:container
-	$(EXEC) bin/console lint:twig templates/ --env=prod
+	@# The kernel refuses to boot without APP_SECRET; the prod lint needs no real one.
+	$(EXEC) env APP_SECRET=lint-only bin/console lint:twig templates/ --env=prod
 	$(EXEC) bin/console lint:translations
 	$(EXEC) bin/console doctrine:schema:validate --skip-sync
 

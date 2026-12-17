@@ -25,6 +25,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
@@ -37,7 +38,7 @@ final class YearTransitionCommandTest extends TestCase
         $service = $this->createMock(YearTransitionServiceInterface::class);
         $service->expects(self::once())->method('transition')->with(2025, false)->willReturn([]);
 
-        $tester = new CommandTester(new YearTransitionCommand($service));
+        $tester = new CommandTester(new YearTransitionCommand($service, new MockClock('2026-06-15 12:00:00')));
         $exit = $tester->execute(['--year' => '2025']);
 
         self::assertSame(Command::SUCCESS, $exit);
@@ -50,20 +51,19 @@ final class YearTransitionCommandTest extends TestCase
         $service = $this->createMock(YearTransitionServiceInterface::class);
         $service->expects(self::once())->method('transition')->with(2025, true)->willReturn([]);
 
-        $tester = new CommandTester(new YearTransitionCommand($service));
+        $tester = new CommandTester(new YearTransitionCommand($service, new MockClock('2026-06-15 12:00:00')));
         $tester->execute(['--year' => '2025', '--dry-run' => true]);
 
         self::assertStringContainsString('(dry run)', $tester->getDisplay());
     }
 
     #[Test]
-    public function defaultsToLastYear(): void
+    public function defaultsToTheYearBeforeTheClocksYear(): void
     {
-        $lastYear = (int) (new \DateTimeImmutable())->format('Y') - 1;
         $service = $this->createMock(YearTransitionServiceInterface::class);
-        $service->expects(self::once())->method('transition')->with($lastYear, false)->willReturn([]);
+        $service->expects(self::once())->method('transition')->with(2030, false)->willReturn([]);
 
-        $tester = new CommandTester(new YearTransitionCommand($service));
+        $tester = new CommandTester(new YearTransitionCommand($service, new MockClock('2031-01-02 03:00:00')));
 
         self::assertSame(Command::SUCCESS, $tester->execute([]));
     }
@@ -84,7 +84,7 @@ final class YearTransitionCommandTest extends TestCase
         $service = $this->createStub(YearTransitionServiceInterface::class);
         $service->method('transition')->willReturn([new YearTransitionEntry($employee, 16.0, YearTransitionStatus::Created)]);
 
-        $tester = new CommandTester(new YearTransitionCommand($service));
+        $tester = new CommandTester(new YearTransitionCommand($service, new MockClock('2026-06-15 12:00:00')));
         $tester->execute(['--year' => '2025']);
 
         self::assertStringContainsString('Jane Doe', $tester->getDisplay());
@@ -112,7 +112,7 @@ final class YearTransitionCommandTest extends TestCase
         $service = $this->createMock(YearTransitionServiceInterface::class);
         $service->expects(self::never())->method('transition');
 
-        $tester = new CommandTester(new YearTransitionCommand($service));
+        $tester = new CommandTester(new YearTransitionCommand($service, new MockClock('2026-06-15 12:00:00')));
         $exit = $tester->execute(['--year' => $year]);
 
         self::assertSame(Command::INVALID, $exit);
@@ -125,7 +125,7 @@ final class YearTransitionCommandTest extends TestCase
         $service = $this->createStub(YearTransitionServiceInterface::class);
         $service->method('transition')->willThrowException(new \InvalidArgumentException('Year out of range.'));
 
-        $tester = new CommandTester(new YearTransitionCommand($service));
+        $tester = new CommandTester(new YearTransitionCommand($service, new MockClock('2026-06-15 12:00:00')));
 
         self::assertSame(Command::FAILURE, $tester->execute(['--year' => '2025']));
         self::assertStringContainsString('Year out of range.', $tester->getDisplay());

@@ -26,11 +26,14 @@ use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 final class AdminBlackoutPeriodControllerTest extends WebTestCase
 {
+    use ClockSensitiveTrait;
+
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private Company $company;
@@ -58,6 +61,7 @@ final class AdminBlackoutPeriodControllerTest extends WebTestCase
     #[Test]
     public function adminCanCreateCompanyWideBlackout(): void
     {
+        self::mockTime('2026-02-03 14:25:00');
         $this->loginAs('admin@leaveflow.test');
 
         $crawler = $this->client->request('GET', '/admin/blackout-periods/new');
@@ -78,6 +82,9 @@ final class AdminBlackoutPeriodControllerTest extends WebTestCase
         $created = $repo->findOneBy(['reason' => 'Werksferien']);
         self::assertNotNull($created);
         self::assertNull($created->getDepartment());
+        // Both timestamps come from the clock, not from the wall time.
+        self::assertSame('2026-02-03 14:25:00', $created->getCreatedAt()->format('Y-m-d H:i:s'));
+        self::assertSame('2026-02-03 14:25:00', $created->getUpdatedAt()->format('Y-m-d H:i:s'));
     }
 
     #[Test]
@@ -133,11 +140,13 @@ final class AdminBlackoutPeriodControllerTest extends WebTestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: 'Initial reason',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
         $this->em->persist($period);
         $this->em->flush();
         $id = $period->getId();
 
+        self::mockTime('2026-02-03 14:25:00');
         $this->loginAs('admin@leaveflow.test');
 
         $crawler = $this->client->request('GET', '/admin/blackout-periods/'.$id.'/edit');
@@ -158,6 +167,8 @@ final class AdminBlackoutPeriodControllerTest extends WebTestCase
         self::assertNotNull($reloaded);
         self::assertSame('Updated reason', $reloaded->getReason());
         self::assertSame('2027-01-02', $reloaded->getEndDate()->format('Y-m-d'));
+        self::assertSame('2026-02-03 14:25:00', $reloaded->getUpdatedAt()->format('Y-m-d H:i:s'));
+        self::assertSame('2026-01-01 09:00:00', $reloaded->getCreatedAt()->format('Y-m-d H:i:s'));
     }
 
     #[Test]
@@ -168,6 +179,7 @@ final class AdminBlackoutPeriodControllerTest extends WebTestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: 'gone',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
         $this->em->persist($period);
         $this->em->flush();

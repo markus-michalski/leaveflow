@@ -59,7 +59,7 @@ services:
       - ./docker/openldap/fixture.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/fixture.ldif:ro
     command: --copy-service
     ports:
-      - "1389:389"
+      - "127.0.0.1:1389:389"
     restart: unless-stopped
 
 volumes:

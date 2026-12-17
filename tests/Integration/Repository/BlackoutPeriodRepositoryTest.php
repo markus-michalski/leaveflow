@@ -171,6 +171,7 @@ final class BlackoutPeriodRepositoryTest extends KernelTestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: 'Other-Werksferien',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
         $this->em->persist($otherBlackout);
         $this->em->flush();
@@ -218,6 +219,7 @@ final class BlackoutPeriodRepositoryTest extends KernelTestCase
             startDate: new \DateTimeImmutable($start),
             endDate: new \DateTimeImmutable($end),
             reason: $reason,
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
             department: $department,
         );
         $this->em->persist($blackout);

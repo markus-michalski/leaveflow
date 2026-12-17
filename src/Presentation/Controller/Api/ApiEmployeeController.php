@@ -112,7 +112,7 @@ final class ApiEmployeeController extends AbstractController
         $exitDate = null;
         $rawDate = $request->query->get('exitDate');
         if (null !== $rawDate) {
-            $exitDate = \DateTimeImmutable::createFromFormat('Y-m-d', (string) $rawDate) ?: null;
+            $exitDate = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) $rawDate) ?: null;
         }
 
         $this->service->deactivate($employee, $exitDate);

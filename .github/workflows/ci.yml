@@ -67,7 +67,7 @@ jobs:
         run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress --error-format=github
 
       - name: Deptrac
-        run: vendor/bin/deptrac analyse --no-progress
+        run: vendor/bin/deptrac analyse --no-progress --report-uncovered --fail-on-uncovered
 
       - name: Smoke tests (container, Twig, translations, mapping)
         run: |
@@ -175,3 +175,41 @@ jobs:
           name: coverage
           path: coverage.xml
           retention-days: 7
+
+  docker:
+    name: Docker images (prod, stage)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the prod image
+        run: docker build --target prod -t leaveflow:ci-prod .
+
+      - name: Build the stage image
+        run: docker build --target stage -t leaveflow:ci-stage .
+
+      - name: Compiled assets are part of both images
+        run: |
+          for image in leaveflow:ci-prod leaveflow:ci-stage; do
+            docker run --rm --entrypoint "" "$image" test -f public/assets/manifest.json
+          done
+
+      - name: The start check refuses an empty APP_SECRET
+        run: |
+          for image in leaveflow:ci-prod leaveflow:ci-stage; do
+            set +e
+            output=$(timeout 60 docker run --rm -e APP_SECRET= "$image" 2>&1)
+            status=$?
+            set -e
+            echo "$output"
+            # 0 = it started, 124 = it ran until the timeout: both mean the check did not stop it.
+            if [ "$status" -eq 0 ] || [ "$status" -eq 124 ] || ! grep -q 'APP_SECRET is empty' <<< "$output"; then
+              echo "::error::$image did not refuse to start without APP_SECRET (exit code $status)"
+              exit 1
+            fi
+          done
+
+      - name: The prod compose file is valid
+        run: |
+          touch .env.prod.local .env.database.local
+          docker compose -f compose.prod.yaml config --quiet

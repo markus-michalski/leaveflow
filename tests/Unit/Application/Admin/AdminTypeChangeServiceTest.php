@@ -22,6 +22,7 @@ use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveRequest;
 use App\Domain\Entity\LeaveRequestAuditEntry;
 use App\Domain\Entity\Location;
+use App\Domain\Entity\Notification;
 use App\Domain\Entity\User;
 use App\Domain\Enum\LeaveDayStatus;
 use App\Domain\Enum\LeaveDayType;
@@ -217,6 +218,8 @@ final class AdminTypeChangeServiceTest extends TestCase
             ->willThrowException(new \DomainException('Insufficient entitlement balance.'));
 
         $this->dispatcher->expects(self::never())->method('dispatch');
+        // The half-done in-memory change must not reach the database.
+        $this->entityManager->expects(self::never())->method('flush');
 
         $this->expectException(\DomainException::class);
         $this->expectExceptionMessage('Insufficient');
@@ -245,10 +248,37 @@ final class AdminTypeChangeServiceTest extends TestCase
 
         $this->dispatcher->expects(self::never())->method('dispatch');
         $this->entityManager->expects(self::atLeastOnce())->method('persist');
+        $this->entityManager->expects(self::once())->method('flush');
 
         $this->service->changeAbsenceType($request, $this->sonderurlaub, 'Reclassify.', $this->adminEmployee);
 
         self::assertSame($this->sonderurlaub, $request->getAbsenceType());
+    }
+
+    #[Test]
+    public function flushesOnceAfterTheAuditEntryAndTheNotification(): void
+    {
+        $request = $this->approvedRequest($this->urlaub);
+        /** @var \ArrayObject<int, string> $order */
+        $order = new \ArrayObject();
+        $this->booker->method('release');
+        $this->booker->method('consume');
+        $this->entityManager->method('persist')->willReturnCallback(static function () use ($order): void {
+            $order[] = 'persist';
+        });
+        $erik = $this->erikUser;
+        $this->dispatcher->expects(self::once())->method('dispatch')->willReturnCallback(static function () use ($order, $erik): Notification {
+            $order[] = 'dispatch';
+
+            return new Notification($erik, NotificationType::AdminTypeChange, [], new \DateTimeImmutable('2026-05-07 10:00:00'));
+        });
+        $this->entityManager->expects(self::once())->method('flush')->willReturnCallback(static function () use ($order): void {
+            $order[] = 'flush';
+        });
+
+        $this->service->changeAbsenceType($request, $this->sonderurlaub, 'Falsch klassifiziert.', $this->adminEmployee);
+
+        self::assertSame(['persist', 'dispatch', 'flush'], $order->getArrayCopy());
     }
 
     private function approvedRequest(AbsenceType $type): LeaveRequest

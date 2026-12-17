@@ -118,8 +118,8 @@ class HolidayOverrideRepository extends ServiceEntityRepository
 
     private function buildYearStateQuery(Company $company, int $year, FederalState $state): \Doctrine\ORM\QueryBuilder
     {
-        $start = (new \DateTimeImmutable())->setDate($year, 1, 1)->setTime(0, 0);
-        $end = (new \DateTimeImmutable())->setDate($year, 12, 31)->setTime(23, 59, 59);
+        $start = new \DateTimeImmutable(\sprintf('%04d-01-01', $year));
+        $end = new \DateTimeImmutable(\sprintf('%04d-12-31 23:59:59', $year));
 
         return $this->createQueryBuilder('o')
             ->andWhere('o.company = :company')
