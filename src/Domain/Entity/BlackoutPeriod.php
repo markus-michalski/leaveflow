@@ -58,6 +58,7 @@ class BlackoutPeriod
         private \DateTimeImmutable $endDate,
         #[ORM\Column(length: 255)]
         private string $reason,
+        \DateTimeImmutable $now,
         #[ORM\ManyToOne]
         #[ORM\JoinColumn(name: 'department_id', nullable: true, onDelete: 'CASCADE')]
         private ?Department $department = null,
@@ -79,7 +80,6 @@ class BlackoutPeriod
             throw new \InvalidArgumentException('department must belong to the same company');
         }
 
-        $now = new \DateTimeImmutable();
         $this->createdAt = $now;
         $this->updatedAt = $now;
     }
@@ -129,6 +129,7 @@ class BlackoutPeriod
         \DateTimeImmutable $endDate,
         string $reason,
         ?Department $department,
+        \DateTimeImmutable $now,
     ): void {
         $newStart = $startDate->setTime(0, 0);
         $newEnd = $endDate->setTime(0, 0);
@@ -150,7 +151,7 @@ class BlackoutPeriod
         $this->endDate = $newEnd;
         $this->reason = $trimmed;
         $this->department = $department;
-        $this->updatedAt = new \DateTimeImmutable();
+        $this->updatedAt = $now;
     }
 
     public function covers(\DateTimeImmutable $date): bool

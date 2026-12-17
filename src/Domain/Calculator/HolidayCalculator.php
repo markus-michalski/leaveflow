@@ -186,7 +186,7 @@ final class HolidayCalculator
 
     private function date(int $year, int $month, int $day): \DateTimeImmutable
     {
-        return (new \DateTimeImmutable())->setDate($year, $month, $day)->setTime(0, 0);
+        return new \DateTimeImmutable(\sprintf('%04d-%02d-%02d', $year, $month, $day));
     }
 
     private function assertSupportedYear(int $year): void

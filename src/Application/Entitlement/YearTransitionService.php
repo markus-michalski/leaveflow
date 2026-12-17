@@ -46,7 +46,7 @@ final readonly class YearTransitionService implements YearTransitionServiceInter
     public function transition(int $sourceYear, bool $dryRun = false): array
     {
         $targetYear = $sourceYear + 1;
-        $expiresAt = (new \DateTimeImmutable())->setDate($targetYear, 3, 31)->setTime(0, 0);
+        $expiresAt = new \DateTimeImmutable(\sprintf('%04d-03-31', $targetYear));
 
         /** @var list<LeaveEntitlement> $regularEntitlements */
         $regularEntitlements = $this->repository->findBy([

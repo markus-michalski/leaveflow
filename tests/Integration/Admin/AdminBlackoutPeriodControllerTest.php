@@ -133,6 +133,7 @@ final class AdminBlackoutPeriodControllerTest extends WebTestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: 'Initial reason',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
         $this->em->persist($period);
         $this->em->flush();
@@ -168,6 +169,7 @@ final class AdminBlackoutPeriodControllerTest extends WebTestCase
             startDate: new \DateTimeImmutable('2026-12-23'),
             endDate: new \DateTimeImmutable('2026-12-31'),
             reason: 'gone',
+            now: new \DateTimeImmutable('2026-01-01 09:00:00'),
         );
         $this->em->persist($period);
         $this->em->flush();

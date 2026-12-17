@@ -68,7 +68,7 @@ final class AdminEntitlementController extends AbstractController
         // don't have to scroll past years of history every visit. Explicit
         // `?year=all` shows everything; `?year=2026` shows just that year.
         $availableYears = $this->repository->findAvailableYears($company);
-        $currentYear = (int) (new \DateTimeImmutable())->format('Y');
+        $currentYear = (int) $this->clock->now()->format('Y');
 
         $yearParam = $request->query->get('year');
         $selectedYear = match (true) {
@@ -79,7 +79,7 @@ final class AdminEntitlementController extends AbstractController
 
         return $this->render('admin/entitlements/index.html.twig', [
             'entries' => $this->repository->findByCompanyAndYear($company, $selectedYear),
-            'today' => new \DateTimeImmutable('today'),
+            'today' => $this->clock->now()->setTime(0, 0),
             'availableYears' => $availableYears,
             'selectedYear' => $selectedYear,
             'currentYear' => $currentYear,
@@ -95,7 +95,7 @@ final class AdminEntitlementController extends AbstractController
         $selectedYear = match (true) {
             'all' === $yearParam => null,
             \is_string($yearParam) && '' !== $yearParam && ctype_digit($yearParam) => (int) $yearParam,
-            default => (int) (new \DateTimeImmutable())->format('Y'),
+            default => (int) $this->clock->now()->format('Y'),
         };
 
         $entries = $this->repository->findByCompanyAndYear($company, $selectedYear);
@@ -180,7 +180,7 @@ final class AdminEntitlementController extends AbstractController
         $company = $this->requireCompany();
         $form = $this->createForm(LeaveEntitlementFormType::class, null, ['company' => $company]);
         // Sensible defaults: current year, Regular type.
-        $form->get('year')->setData((int) (new \DateTimeImmutable())->format('Y'));
+        $form->get('year')->setData((int) $this->clock->now()->format('Y'));
         $form->get('type')->setData(LeaveEntitlementType::Regular);
         $form->handleRequest($request);
 

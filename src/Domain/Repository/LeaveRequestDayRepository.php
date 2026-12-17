@@ -130,8 +130,8 @@ class LeaveRequestDayRepository extends ServiceEntityRepository
      */
     public function sumApprovedDeductingHoursByMonth(Company $company, int $year): array
     {
-        $rangeStart = (new \DateTimeImmutable())->setDate($year, 1, 1)->setTime(0, 0);
-        $rangeEnd = (new \DateTimeImmutable())->setDate($year, 12, 31)->setTime(0, 0);
+        $rangeStart = new \DateTimeImmutable(\sprintf('%04d-01-01', $year));
+        $rangeEnd = new \DateTimeImmutable(\sprintf('%04d-12-31', $year));
 
         /** @var list<array{date: \DateTimeImmutable, hours: float}> $rows */
         $rows = $this->createQueryBuilder('d')

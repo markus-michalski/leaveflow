@@ -41,6 +41,7 @@ use App\Domain\ValueObject\LeaveDay;
 use App\Domain\ValueObject\WorkSchedule;
 use Doctrine\Bundle\FixturesBundle\Fixture;
 use Doctrine\Persistence\ObjectManager;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 final class AppFixtures extends Fixture
@@ -49,6 +50,7 @@ final class AppFixtures extends Fixture
 
     public function __construct(
         private readonly UserPasswordHasherInterface $passwordHasher,
+        private readonly ClockInterface $clock,
     ) {
     }
 
@@ -193,10 +195,10 @@ final class AppFixtures extends Fixture
         // is city-level only (Art. 1 Abs. 1 Nr. 4b BayFTG, Augsburg only), so
         // demoing it as a DE-BY override would mislead users. Municipality-level
         // holidays will land with location-scoped overrides in a later phase.
-        $currentYear = (int) (new \DateTimeImmutable())->format('Y');
+        $currentYear = (int) $this->clock->now()->format('Y');
         foreach ([$currentYear, $currentYear + 1] as $year) {
             // Brueckentag after Tag der Deutschen Einheit (Friday if 3.10. is Thursday; pragmatic: skip if weekend).
-            $tdde = (new \DateTimeImmutable())->setDate($year, 10, 3)->setTime(0, 0);
+            $tdde = new \DateTimeImmutable(\sprintf('%04d-10-03', $year));
             if ('Thursday' === $tdde->format('l')) {
                 $manager->persist(new CompanyHoliday(
                     $company,
@@ -207,7 +209,7 @@ final class AppFixtures extends Fixture
 
             // Company-wide Betriebsruhe between Christmas and New Year (Dec 27-31).
             for ($day = 27; $day <= 31; ++$day) {
-                $date = (new \DateTimeImmutable())->setDate($year, 12, $day)->setTime(0, 0);
+                $date = new \DateTimeImmutable(\sprintf('%04d-12-%02d', $year, $day));
                 if ('Saturday' === $date->format('l') || 'Sunday' === $date->format('l')) {
                     continue;
                 }
@@ -228,12 +230,14 @@ final class AppFixtures extends Fixture
             new \DateTimeImmutable('2025-12-22'),
             new \DateTimeImmutable('2025-12-23'),
             'Jahresabschluss — Systemwartung und Buchhaltung (gesamtes Unternehmen)',
+            $this->clock->now(),
         ));
         $manager->persist(new BlackoutPeriod(
             $company,
-            (new \DateTimeImmutable())->setDate($currentYear, 7, 13)->setTime(0, 0),
-            (new \DateTimeImmutable())->setDate($currentYear, 7, 18)->setTime(0, 0),
+            new \DateTimeImmutable(\sprintf('%04d-07-13', $currentYear)),
+            new \DateTimeImmutable(\sprintf('%04d-07-18', $currentYear)),
             'Release-Freeze Q3 — kein Urlaub während der Produktionsstabilisierung',
+            $this->clock->now(),
             $engineering,
         ));
 
@@ -281,13 +285,13 @@ final class AppFixtures extends Fixture
             $currentYear,
             LeaveEntitlementType::Carryover,
             16.0,
-            (new \DateTimeImmutable())->setDate($currentYear + 1, 3, 31)->setTime(0, 0),
+            new \DateTimeImmutable(\sprintf('%04d-03-31', $currentYear + 1)),
         );
         $manager->persist($mayaCarryover);
 
         // LeaveEntitlementAuditEntry: two historical admin edits on Maya's carryover
         // so the entitlement detail page renders a populated audit trail out-of-the-box.
-        $now = new \DateTimeImmutable();
+        $now = $this->clock->now();
         $manager->persist(LeaveEntitlementAuditEntry::forHoursAdjustment(
             entitlement: $mayaCarryover,
             actor: null,
@@ -299,8 +303,8 @@ final class AppFixtures extends Fixture
         $manager->persist(LeaveEntitlementAuditEntry::forExpiryAdjustment(
             entitlement: $mayaCarryover,
             actor: null,
-            oldExpiresAt: (new \DateTimeImmutable())->setDate($currentYear + 1, 3, 31)->setTime(0, 0),
-            newExpiresAt: (new \DateTimeImmutable())->setDate($currentYear + 1, 6, 30)->setTime(0, 0),
+            oldExpiresAt: new \DateTimeImmutable(\sprintf('%04d-03-31', $currentYear + 1)),
+            newExpiresAt: new \DateTimeImmutable(\sprintf('%04d-06-30', $currentYear + 1)),
             occurredAt: $now->modify('-20 days')->setTime(14, 15),
             reason: 'Verlängerung gem. BAG-Rechtsprechung: Mitarbeiterin war im Übertragungszeitraum krankgeschrieben (01.03.–28.03.). Verfall verschoben auf 30.06.',
         ));
@@ -532,8 +536,8 @@ final class AppFixtures extends Fixture
         // KPI shows >1 right after `make fixtures` (Erik already has the
         // 2026-08 approved one + we add a pending June slot here).
         $sarah = $employees['EMP-0011'];
-        $pendingStart = (new \DateTimeImmutable())->setDate($currentYear, 6, 15)->setTime(0, 0);
-        $pendingEnd = (new \DateTimeImmutable())->setDate($currentYear, 6, 19)->setTime(0, 0);
+        $pendingStart = new \DateTimeImmutable(\sprintf('%04d-06-15', $currentYear));
+        $pendingEnd = new \DateTimeImmutable(\sprintf('%04d-06-19', $currentYear));
         $sarahHoursPerDay = $sarah->getWorkSchedule()->weeklyHours()
             / \count($sarah->getWorkSchedule()->workingDays());
         $pending = $this->buildDemoRequest(
@@ -543,7 +547,7 @@ final class AppFixtures extends Fixture
             $pendingEnd,
             $sarahHoursPerDay,
             LeaveRequestStatus::Pending,
-            requestedAt: (new \DateTimeImmutable())->modify('-2 days')->setTime(9, 30),
+            requestedAt: $this->clock->now()->modify('-2 days')->setTime(9, 30),
         );
         if (null !== $pending) {
             $manager->persist($pending);
@@ -636,11 +640,11 @@ final class AppFixtures extends Fixture
         array $absenceTypesByName,
         int $currentYear,
     ): void {
-        $now = new \DateTimeImmutable();
+        $now = $this->clock->now();
         // Smallest legal expiry for a Year=$currentYear carryover is the
         // BUrlG floor (year-03-31). For a fixture that runs deterministically
         // any time of year, clamp upward.
-        $burlgSafeFloor = (new \DateTimeImmutable())->setDate($currentYear, 4, 1)->setTime(0, 0);
+        $burlgSafeFloor = new \DateTimeImmutable(\sprintf('%04d-04-01', $currentYear));
 
         $expires25 = max($now->modify('+25 days')->setTime(0, 0), $burlgSafeFloor);
         $expires66 = max($now->modify('+66 days')->setTime(0, 0), $burlgSafeFloor->modify('+30 days'));
@@ -707,7 +711,7 @@ final class AppFixtures extends Fixture
         array $employees,
         array $absenceTypesByName,
     ): void {
-        $now = (new \DateTimeImmutable())->setTime(0, 0);
+        $now = $this->clock->now()->setTime(0, 0);
         $urlaub = $absenceTypesByName['Urlaub'];
         $krankheit = $absenceTypesByName['Krankheit'];
 
@@ -905,7 +909,7 @@ final class AppFixtures extends Fixture
         $manager = $users['manager@leaveflow.test'];
         $employee = $users['employee@leaveflow.test'];
 
-        $now = new \DateTimeImmutable();
+        $now = $this->clock->now();
 
         // Manager (Maya) — receives team-incoming signals.
         yield [new Notification(

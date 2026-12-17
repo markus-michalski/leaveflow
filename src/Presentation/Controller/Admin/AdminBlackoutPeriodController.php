@@ -21,6 +21,7 @@ use App\Domain\Repository\CompanyRepository;
 use App\Presentation\Form\BlackoutPeriodType;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -41,6 +42,7 @@ final class AdminBlackoutPeriodController extends AbstractController
         private readonly CompanyRepository $companyRepository,
         private readonly EntityManagerInterface $entityManager,
         private readonly TranslatorInterface $translator,
+        private readonly ClockInterface $clock,
     ) {
     }
 
@@ -72,7 +74,7 @@ final class AdminBlackoutPeriodController extends AbstractController
             $department = $form->get('department')->getData();
 
             try {
-                $period = new BlackoutPeriod($company, $start, $end, $reason, $department);
+                $period = new BlackoutPeriod($company, $start, $end, $reason, $this->clock->now(), $department);
             } catch (\InvalidArgumentException $e) {
                 $form->addError(new FormError($e->getMessage()));
 
@@ -121,7 +123,7 @@ final class AdminBlackoutPeriodController extends AbstractController
             $department = $form->get('department')->getData();
 
             try {
-                $period->update($start, $end, $reason, $department);
+                $period->update($start, $end, $reason, $department, $this->clock->now());
             } catch (\InvalidArgumentException $e) {
                 $form->addError(new FormError($e->getMessage()));
 
