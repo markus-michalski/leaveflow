@@ -111,6 +111,15 @@ final readonly class ApprovalEscalationCheckHandler
             'thresholdDays' => $company->getApprovalEscalationDays(),
         ];
 
+        // Persist the escalation mark BEFORE anything is sent. If this flush
+        // fails (e.g. OptimisticLockException because the approval UI changed
+        // the request concurrently) the exception aborts the batch: nothing is
+        // sent for this request, requests flushed earlier stay escalated, and
+        // the next hourly run retries the rest. The EntityManager may be closed
+        // after a failed flush, so continuing the loop would not be safe.
+        $request->markEscalationNotified($now);
+        $this->entityManager->flush();
+
         foreach ($admins as $admin) {
             $this->dispatcher->dispatch(
                 type: NotificationType::EscalationTriggered,
@@ -120,8 +129,6 @@ final readonly class ApprovalEscalationCheckHandler
                 relatedEntityId: $request->getId(),
             );
         }
-
-        $request->markEscalationNotified($now);
     }
 
     /**

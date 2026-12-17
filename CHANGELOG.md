@@ -13,7 +13,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - All Symfony components on the 8.2 release line (8.2.2); scheb/2fa 8.10.0, Guzzle 8.8.1 and further dependency updates (doctrine/migrations 3.10, monolog 3.14, league/oauth2-client 2.10, firebase/php-jwt 7.3). Dependabot keeps Symfony on the pinned line (#232)
 - CI runs `composer audit` and smoke tests (container, Twig, translations, Doctrine mapping); PHPStan now checks level 9. New `make audit` and `make smoke` targets, both part of `make ci` (#233)
-
 - Scheduler workers: both schedules keep their last run in the cache and hold a lock (new dependency `symfony/lock`, new env variable `LOCK_DSN`, default `flock`). A job that fell due while no worker ran (restart, short outage) runs when the next worker starts, and two workers no longer run the same job twice. The deployment guide now recommends long-running systemd workers instead of a worker started every minute (#236)
 
 ### Deprecated
@@ -27,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `app:entitlement:year-transition` rejects a `--year` that is not a four-digit year instead of running for year 0 (#233)
 - Approving the same leave request twice at the same time (for example in the web UI and via Slack) no longer books the hours twice. Approve, reject and both cancellation decisions run in one locked transaction; a decision that lost the race gets a clear message. Leave requests and entitlements carry a version column (migration) (#234)
 - Approving a request that the remaining entitlement no longer covers shows an error message in the web UI and in Slack instead of a server error, and no "approved" notification goes out. Slack and Teams decision messages are sent only after the decision has been saved (#235)
+- The approval escalation job saves the "escalated" mark for each request before it notifies the admins. If saving fails, no notification goes out for that request and the next hourly run retries, so admins no longer get the same escalation again and again (#237)
 
 ### Security
 - Nothing yet
