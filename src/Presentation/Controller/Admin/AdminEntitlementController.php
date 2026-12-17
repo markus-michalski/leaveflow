@@ -29,6 +29,7 @@ use App\Presentation\Form\LeaveEntitlementExpiresAtFormType;
 use App\Presentation\Form\LeaveEntitlementFormType;
 use App\Presentation\Form\LeaveEntitlementGrantedHoursFormType;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -398,21 +399,25 @@ final class AdminEntitlementController extends AbstractController
         // Hard guard: deleting an entitlement that already booked hours would
         // leave LeaveRequest.hoursUsed orphaned and silently corrupt balances.
         // Force the admin to first reverse approvals (cancel + confirm_cancel)
-        // before the entitlement can go.
-        if ($entry->getHoursUsed() > 0) {
-            $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.delete_blocked', [
-                '%hoursUsed%' => number_format($entry->getHoursUsed(), 2, ',', '.'),
-            ]));
-
-            return $this->redirectToRoute('app_admin_entitlement_index', ['year' => $entry->getYear()]);
-        }
-
+        // before the entitlement can go. Doctrine does not version-check a
+        // DELETE, so the row is locked and read again: an approval that booked
+        // hours since the page was loaded is seen here.
         $year = $entry->getYear();
-        try {
+        $hoursUsed = $this->entityManager->wrapInTransaction(function () use ($entry): float {
+            $this->entityManager->refresh($entry, LockMode::PESSIMISTIC_WRITE);
+            if ($entry->getHoursUsed() > 0) {
+                return $entry->getHoursUsed();
+            }
+
             $this->entityManager->remove($entry);
-            $this->entityManager->flush();
-        } catch (OptimisticLockException) {
-            $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.conflict'));
+
+            return 0.0;
+        });
+
+        if ($hoursUsed > 0) {
+            $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.delete_blocked', [
+                '%hoursUsed%' => number_format($hoursUsed, 2, ',', '.'),
+            ]));
 
             return $this->redirectToRoute('app_admin_entitlement_index', ['year' => $year]);
         }

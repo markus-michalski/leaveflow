@@ -263,6 +263,15 @@ final class ApprovalDecisionServiceTest extends KernelTestCase
 
         $queue->release();
         self::assertCount(0, $sent, 'A decision that was not saved must not announce itself.');
+
+        // The failed decision gave its hold back: later messages still leave.
+        /** @var \ArrayObject<int, bool> $later */
+        $later = new \ArrayObject();
+        $queue->defer(static function () use ($later): void {
+            $later[] = true;
+        });
+        $queue->release();
+        self::assertCount(1, $later, 'A failed decision must not keep the queue held.');
     }
 
     #[Test]
@@ -316,6 +325,15 @@ final class ApprovalDecisionServiceTest extends KernelTestCase
         self::getContainer()->get(EntityManagerInterface::class)->flush();
 
         self::assertCount(0, $sent);
+
+        // The failed decision gave its hold back: later messages still leave.
+        /** @var \ArrayObject<int, bool> $later */
+        $later = new \ArrayObject();
+        $queue->defer(static function () use ($later): void {
+            $later[] = true;
+        });
+        self::getContainer()->get(EntityManagerInterface::class)->flush();
+        self::assertCount(1, $later, 'A failed decision must not keep the queue held.');
     }
 
     #[Test]

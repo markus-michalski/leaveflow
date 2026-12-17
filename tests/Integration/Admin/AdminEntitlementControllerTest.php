@@ -24,6 +24,7 @@ use App\Domain\Enum\LeaveEntitlementType;
 use App\Domain\Enum\UserRole;
 use App\Domain\Enum\Weekday;
 use App\Domain\ValueObject\WorkSchedule;
+use App\Tests\Support\VersionBumpOnFlush;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -613,6 +614,77 @@ final class AdminEntitlementControllerTest extends WebTestCase
         $reloaded = $this->em->find(LeaveEntitlement::class, $id);
         self::assertNotNull($reloaded);
         self::assertSame(240.0, $reloaded->getHoursGranted());
+    }
+
+    #[Test]
+    public function changingTheExpiryOfAnEntitlementThatChangedAtTheSameTimeShowsAConflictMessage(): void
+    {
+        $entitlement = $this->createEntitlement(2024, LeaveEntitlementType::Carryover, 40.0, new \DateTimeImmutable('2025-03-31'));
+        $this->em->flush();
+        $id = $entitlement->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/entitlements/'.$id.'/expires');
+        $form = $crawler->filter('form[data-testid="admin-entitlement-expiry-form"]')->form();
+        $formName = $form->getName();
+
+        $this->client->disableReboot();
+        VersionBumpOnFlush::install(self::getContainer()->get(EntityManagerInterface::class), 'leave_entitlements', (int) $id);
+        $this->client->submit($form, [
+            $formName.'[expiresAt]' => '30.09.2025',
+            $formName.'[reason]' => 'Krankheit Mitarbeiter, BAG-Verlängerung',
+        ]);
+
+        self::assertResponseRedirects('/admin/entitlements');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'gleichzeitig geändert');
+
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveEntitlement::class, $id);
+        self::assertNotNull($reloaded);
+        self::assertSame('2025-03-31', $reloaded->getExpiresAt()?->format('Y-m-d'));
+    }
+
+    #[Test]
+    public function deletingAnEntitlementThatGotHoursBookedInTheMeantimeIsBlocked(): void
+    {
+        $entitlement = $this->createEntitlement(2027, LeaveEntitlementType::Regular, 240.0, null);
+        $this->em->flush();
+        $id = $entitlement->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/entitlements?year=2027');
+        $form = $crawler->filter('form[data-testid="entitlement-delete-form-'.$id.'"]')->form();
+
+        // An approval books hours right after the request has loaded the entitlement.
+        $this->client->disableReboot();
+        $connection = $this->em->getConnection();
+        self::getContainer()->get(EntityManagerInterface::class)->getEventManager()->addEventListener(
+            \Doctrine\ORM\Events::postLoad,
+            new class($connection, (int) $id) {
+                private bool $done = false;
+
+                public function __construct(private readonly \Doctrine\DBAL\Connection $connection, private readonly int $id)
+                {
+                }
+
+                public function postLoad(\Doctrine\ORM\Event\PostLoadEventArgs $args): void
+                {
+                    if (!$this->done && $args->getObject() instanceof LeaveEntitlement) {
+                        $this->done = true;
+                        $this->connection->executeStatement('UPDATE leave_entitlements SET hours_used = 8 WHERE id = ?', [$this->id]);
+                    }
+                }
+            },
+        );
+        $this->client->submit($form);
+
+        self::assertResponseRedirects('/admin/entitlements?year=2027');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Löschen nicht möglich');
+
+        $this->em->clear();
+        self::assertNotNull($this->em->find(LeaveEntitlement::class, $id));
     }
 
     #[Test]

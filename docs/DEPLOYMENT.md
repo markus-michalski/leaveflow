@@ -11,7 +11,7 @@ LeaveFlow uses [Symfony Scheduler](https://symfony.com/doc/current/scheduler.htm
 | `year-transition` | `0 1 1 1 *` (Jan 1, 01:00) | Rolls last year's remaining Regular balance into Carryover entries |
 | `entitlement-expiry-check` | `0 3 * * *` (daily 03:00) | Notifies employees about Carryover entries expiring within 30 days |
 | `approval-escalation-check` | `0 * * * *` (hourly) | Notifies admins about Pending requests past their company's escalation threshold |
-| `illness-alert-check` | `0 6 * * *` (daily 06:00) | Alerts admins about employees with repeated illness absences |
+| `illness-alert-check` | `0 6 * * *` (daily 06:00) | Alerts the department lead (admins as fallback) when an employee's continuous illness reaches six weeks (42 calendar days, §3 EntgFG) |
 | `exit-deactivation-check` | `0 7 * * *` (daily 07:00) | Deactivates the user accounts of employees whose exit date has been reached |
 
 Each job has a row in `scheduled_job_configs` (DB-backed toggle + last-run state). Admins control the on/off state via:
@@ -34,7 +34,7 @@ Both schedules are *stateful* and *locked*:
 - **State:** each schedule stores its last run in the application cache (`cache.app`). A worker that starts after a due time, for example after a restart or a short outage, runs the missed job once (only the last missed run per job, not one per missed tick). With the default filesystem cache the state lives in `var/cache/` on that host, so `cache:clear` during a deploy resets it: a job that fell due while the workers were stopped for the deploy is not caught up. For the year transition (Jan 1, 01:00) run `app:entitlement:year-transition --year=N` manually if a deploy or a longer outage covers that window.
 - **Lock:** only one worker per schedule generates messages at a time, so two workers (or an old and a new one during a restart) never run the same job twice. The lock store is set with `LOCK_DSN`. The default `flock` works when all workers run on the same host and see the same lock directory (see the `PrivateTmp` note below).
 - **Several hosts or containers:** state and lock must both be shared. A shared `LOCK_DSN` alone is not enough: each host would keep its own last-run state in its own `cache.app`, and a worker with an older state would run a job again that another host already ran. Point `framework.cache.app` at a shared adapter (for example `cache.adapter.redis` with a Redis DSN) and `LOCK_DSN` at the same Redis (`LOCK_DSN=redis://redis-host`). A shared Redis also keeps the state across `cache:clear`.
-- **Killed workers:** a `flock` lock is released by the kernel when the process dies. A lock in a store with an expiry, such as Redis, stays until its time-to-live runs out when a worker is killed (SIGKILL, out-of-memory kill). The next worker then starts late, up to one cadence of the schedule, but the job does not run twice. Prefer `flock` on one host.
+- **Killed workers:** a `flock` lock is released by the kernel when the process dies. A lock in a store with an expiry, such as Redis, stays until its time-to-live runs out when a worker is killed (SIGKILL, out-of-memory kill). The job that falls due next can then start up to the lock's time-to-live late (5 minutes by default), but it does not run twice. Prefer `flock` on one host.
 
 ### Option A — systemd service (recommended)
 

@@ -1227,7 +1227,6 @@ manager:
             cancel_confirmed: Cancellation for %name% confirmed.
             cancel_denied: Cancellation for %name% denied.
             invalid_transition: This transition is no longer valid — the request has been updated elsewhere.
-            cancellation_not_allowed: Cancellation is no longer allowed for this request.
             conflict: The request or the leave entitlement was changed at the same time. Nothing was saved, please try again.
             insufficient_balance: The leave entitlement does not cover this approval. The request stays open.
             release_failed: The booked hours cannot be given back because the leave entitlement holds fewer booked hours. Please check the entitlement. The cancellation stays open.

@@ -43,8 +43,9 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * - body:     templates 'emails/notifications/{type.value}.html.twig' (+ .txt.twig)
  *
  * Each new NotificationType ships with both a translation entry and a
- * template pair. Missing template = Twig hard error at send time, which is
- * intentional — surfaces wiring gaps loudly rather than silently dropping.
+ * template pair. A missing template is a Twig error at send time. AfterFlushQueue
+ * rethrows it in debug mode (development, tests), so wiring gaps fail loudly
+ * there; in production it is logged and the saved change stands.
  */
 final readonly class NotificationDispatcher implements NotificationDispatcherInterface
 {

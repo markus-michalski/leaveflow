@@ -173,6 +173,23 @@ final class ScheduledJobConfigManagerTest extends TestCase
     }
 
     #[Test]
+    public function aFailureThatCannotBeRecordedIsLoggedWithTheJobName(): void
+    {
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->method('isOpen')->willReturn(true);
+        $entityManager->method('flush')->willThrowException(new \RuntimeException('database is gone'));
+        $this->repository->method('findOneByName')->willReturn(new ScheduledJobConfig('year-transition'));
+        $logger = $this->createMock(\Psr\Log\LoggerInterface::class);
+        $logger->expects(self::once())->method('warning')->with(
+            self::stringContains('could not be recorded'),
+            self::callback(static fn (array $context): bool => 'year-transition' === $context['job']),
+        );
+
+        $manager = new ScheduledJobConfigManager($this->repository, $entityManager, $this->clock, $this->registry, $logger);
+        $manager->markRun('year-transition', ScheduledJobRunStatus::Failure, 'original');
+    }
+
+    #[Test]
     public function reportingASuccessStillThrowsWhenSavingFails(): void
     {
         $entityManager = $this->createMock(EntityManagerInterface::class);

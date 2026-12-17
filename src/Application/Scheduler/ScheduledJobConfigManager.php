@@ -18,6 +18,7 @@ use App\Domain\Enum\ScheduledJobRunStatus;
 use App\Domain\Repository\ScheduledJobConfigRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 
 /**
@@ -49,6 +50,7 @@ final readonly class ScheduledJobConfigManager implements ScheduledJobConfigMana
         private EntityManagerInterface $entityManager,
         private ClockInterface $clock,
         private ManagerRegistry $managerRegistry,
+        private ?LoggerInterface $logger = null,
     ) {
     }
 
@@ -64,8 +66,9 @@ final readonly class ScheduledJobConfigManager implements ScheduledJobConfigMana
         if (ScheduledJobRunStatus::Failure === $status) {
             try {
                 $this->record($jobName, $status, $error);
-            } catch (\Throwable) {
+            } catch (\Throwable $e) {
                 // Keep the error the handler is reporting; see class comment.
+                $this->logger?->warning('The failed run of job "{job}" could not be recorded.', ['job' => $jobName, 'exception' => $e]);
             }
 
             return;

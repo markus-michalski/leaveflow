@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace App\Application\Notification;
 
 use Psr\Log\LoggerInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Contracts\Service\ResetInterface;
 
 /**
@@ -40,6 +41,8 @@ final class AfterFlushQueue implements ResetInterface
 
     public function __construct(
         private readonly ?LoggerInterface $logger = null,
+        #[Autowire('%kernel.debug%')]
+        private readonly bool $rethrow = false,
     ) {
     }
 
@@ -55,6 +58,8 @@ final class AfterFlushQueue implements ResetInterface
      * Sends everything that is waiting, unless a transaction holds the queue.
      * One failing send does not stop the others: the change is already saved,
      * so a broken notification channel must not turn into an error for the user.
+     * In debug mode (development, tests) the first failure is thrown once all
+     * sends have run, so a broken template or wiring gap still fails loudly.
      */
     public function release(): void
     {
@@ -65,12 +70,18 @@ final class AfterFlushQueue implements ResetInterface
         $pending = $this->pending;
         $this->pending = [];
 
+        $first = null;
         foreach ($pending as $send) {
             try {
                 $send();
             } catch (\Throwable $e) {
                 $this->logger?->error('A deferred notification could not be sent.', ['exception' => $e]);
+                $first ??= $e;
             }
+        }
+
+        if ($this->rethrow && null !== $first) {
+            throw $first;
         }
     }
 
