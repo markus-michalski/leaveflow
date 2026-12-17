@@ -20,8 +20,12 @@ x-app-environment: &app-environment
   APP_ENV: prod
   # The reverse proxy on the host terminates TLS and talks to the published
   # 127.0.0.1 port. Symfony has to trust it to see the client address and
-  # the original scheme. REMOTE_ADDR trusts whoever opens the connection,
-  # which is only the host proxy because the port is bound to 127.0.0.1.
+  # the original scheme. REMOTE_ADDR trusts whoever opens the connection:
+  # besides the proxy that is every local process on the host and every
+  # container on this Compose network, and each of them can forge
+  # X-Forwarded-For and X-Forwarded-Proto. That is acceptable on a host
+  # that runs only this stack; otherwise set LEAVEFLOW_TRUSTED_PROXIES to
+  # the address the proxy connects from.
   # X-Forwarded-Host is deliberately not trusted: the proxy passes the
   # original Host header on.
   SYMFONY_TRUSTED_PROXIES: "${LEAVEFLOW_TRUSTED_PROXIES:-REMOTE_ADDR}"

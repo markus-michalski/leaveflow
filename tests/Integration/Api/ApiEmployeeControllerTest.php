@@ -66,6 +66,36 @@ final class ApiEmployeeControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function deleteWithAnExitDateExitsTheEmployeeAtMidnightOfThatDay(): void
+    {
+        [$employeeId, $userId, $rawToken] = $this->seedEmployeeWithToken();
+
+        $this->client->request(
+            'DELETE',
+            '/api/v1/employees/'.$employeeId.'?exitDate=2026-06-30',
+            server: ['HTTP_AUTHORIZATION' => 'Bearer '.$rawToken],
+        );
+
+        self::assertResponseStatusCodeSame(Response::HTTP_NO_CONTENT);
+
+        // Not cleared on purpose: the managed entity still holds the value the
+        // controller handed over; the database column keeps only the date.
+        $employee = $this->em->getRepository(Employee::class)->find($employeeId);
+        self::assertInstanceOf(Employee::class, $employee);
+        self::assertSame('2026-06-30 00:00:00', $employee->getLeftAt()?->format('Y-m-d H:i:s'));
+
+        $this->em->clear();
+
+        $employee = $this->em->getRepository(Employee::class)->find($employeeId);
+        self::assertInstanceOf(Employee::class, $employee);
+        self::assertSame('2026-06-30', $employee->getLeftAt()?->format('Y-m-d'));
+
+        $user = $this->em->getRepository(User::class)->find($userId);
+        self::assertInstanceOf(User::class, $user);
+        self::assertFalse($user->isActive());
+    }
+
+    #[Test]
     public function deletePersistsNothingWhenTheExitFailsMidway(): void
     {
         [$employeeId, $userId, $rawToken] = $this->seedEmployeeWithToken();

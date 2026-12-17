@@ -68,17 +68,20 @@ final class NoImplicitCurrentTimeRule implements Rule
     private const array ALWAYS_CURRENT_FUNCTIONS = ['time', 'microtime', 'hrtime', 'gettimeofday'];
 
     /**
-     * Format characters that, together, fill every field of a date and time.
-     * A format that names all six needs no `!` or `|`.
+     * Format characters that fill the calendar date. A format that names year,
+     * month and day and at least one time field needs no `!` or `|`.
      */
     private const array FORMAT_FIELDS = [
         'year' => 'Yy',
         'month' => 'mnMF',
         'day' => 'dj',
-        'hour' => 'HGhg',
-        'minute' => 'i',
-        'second' => 's',
     ];
+
+    /**
+     * As soon as one of these is parsed, PHP sets every other unparsed time
+     * field to zero instead of taking it from the clock.
+     */
+    private const string FORMAT_TIME_FIELDS = 'HGhgis';
 
     /**
      * Function name => number of arguments from which the current time is
@@ -290,7 +293,7 @@ final class NoImplicitCurrentTimeRule implements Rule
             }
         }
 
-        return false;
+        return !preg_match('/['.self::FORMAT_TIME_FIELDS.']/', $format);
     }
 
     /**

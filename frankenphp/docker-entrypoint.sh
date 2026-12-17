@@ -28,9 +28,11 @@ fi
 # Boot the kernel once before the web server starts, so a missing APP_SECRET
 # stops the container right away (AppSecretGuard) instead of failing every
 # request. This covers the prod image and the stage image, which runs with
-# APP_ENV=dev but does not contain .env.dev. Console commands, such as the
-# workers, boot the kernel themselves and fail the same way.
-if [ "$1" = "frankenphp" ]; then
+# APP_ENV=dev but does not contain .env.dev. The bind-mounted dev stack has
+# .env.dev and skips the check: a broken working tree must show the Symfony
+# error page instead of restarting the container. Console commands, such as
+# the workers, boot the kernel themselves and fail the same way.
+if [ "$1" = "frankenphp" ] && [ ! -f .env.dev ]; then
 	php bin/console list --raw > /dev/null
 fi
 

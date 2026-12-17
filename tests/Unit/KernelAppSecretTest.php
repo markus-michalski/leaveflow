@@ -101,6 +101,24 @@ final class KernelAppSecretTest extends TestCase
     }
 
     #[Test]
+    public function aSecretSetOnlyInTheProcessEnvironmentIsAccepted(): void
+    {
+        unset($_ENV['APP_SECRET'], $_SERVER['APP_SECRET']);
+        putenv('APP_SECRET=set-only-in-getenv');
+
+        // The result is that boot() does not throw MissingAppSecretException.
+        $this->expectNotToPerformAssertions();
+
+        $kernel = new Kernel('test', true);
+
+        try {
+            $kernel->boot();
+        } finally {
+            $kernel->shutdown();
+        }
+    }
+
+    #[Test]
     public function aMissingSecretEverywhereIsRefused(): void
     {
         unset($_ENV['APP_SECRET'], $_SERVER['APP_SECRET']);

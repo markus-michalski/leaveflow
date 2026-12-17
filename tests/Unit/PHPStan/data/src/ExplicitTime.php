@@ -35,6 +35,7 @@ final class ExplicitTime
             getdate(0),
             \DateTimeImmutable::createFromFormat('Y-m-d|', '2026-01-01'),
             \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', '2026-01-01 10:00:00'),
+            \DateTimeImmutable::createFromFormat('Y-m-d H:i', '2026-01-01 10:00'),
             \DateTimeImmutable::createFromFormat('U', '1700000000'),
             \DateTimeImmutable::createFromFormat($userInput, '2026-01-01'),
             date_create_immutable_from_format('!d.m.Y', '01.01.2026'),
