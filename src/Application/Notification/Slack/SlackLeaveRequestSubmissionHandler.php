@@ -18,6 +18,7 @@ use App\Application\Input\InputValue;
 use App\Application\Leave\BackdatedLeaveRequestException;
 use App\Application\Leave\InsufficientLeaveBalanceException;
 use App\Application\Leave\LeaveRequestService;
+use App\Application\Leave\NoEntitlementForYearException;
 use App\Domain\Enum\LeaveDayType;
 use App\Domain\Repository\AbsenceTypeRepository;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -95,9 +96,13 @@ final readonly class SlackLeaveRequestSubmissionHandler
         } catch (InsufficientLeaveBalanceException) {
             return $this->error('start_date', 'slack.interactive.insufficient_balance', $locale);
         } catch (BackdatedLeaveRequestException) {
-            return $this->error('start_date', 'my.leave_requests.preview.backdated', $locale);
-        } catch (BlackoutPeriodViolationException) {
-            return $this->error('start_date', 'my.leave_requests.preview.blackout_period', $locale);
+            return $this->error('start_date', 'my.leave_requests.error.backdated', $locale);
+        } catch (BlackoutPeriodViolationException $e) {
+            $reasons = implode(', ', array_map(static fn ($period) => $period->getReason(), $e->blackoutPeriods));
+
+            return $this->error('start_date', 'my.leave_requests.error.blackout_period', $locale, ['%reasons%' => $reasons]);
+        } catch (NoEntitlementForYearException $e) {
+            return $this->error('start_date', 'my.leave_requests.error.no_entitlement_for_year', $locale, ['%year%' => (string) $e->year]);
         } catch (\InvalidArgumentException $e) {
             return ['response_action' => 'errors', 'errors' => ['start_date' => $e->getMessage()]];
         }
@@ -106,13 +111,15 @@ final readonly class SlackLeaveRequestSubmissionHandler
     }
 
     /**
+     * @param array<string, string> $parameters
+     *
      * @return array{response_action: string, errors: array<string, string>}
      */
-    private function error(string $blockId, string $messageKey, string $locale): array
+    private function error(string $blockId, string $messageKey, string $locale, array $parameters = []): array
     {
         return [
             'response_action' => 'errors',
-            'errors' => [$blockId => $this->translator->trans($messageKey, [], null, $locale)],
+            'errors' => [$blockId => $this->translator->trans($messageKey, $parameters, null, $locale)],
         ];
     }
 

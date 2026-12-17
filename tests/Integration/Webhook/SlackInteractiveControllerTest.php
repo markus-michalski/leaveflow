@@ -618,7 +618,11 @@ final class SlackInteractiveControllerTest extends WebTestCase
         ];
         yield 'start in the past' => [
             ['absence_type' => 'urlaub', 'start_date' => '2000-01-03', 'end_date' => '2000-01-04'],
-            ['start_date' => 'Anträge können nicht rückwirkend gestellt werden. Bitte wähle ein Startdatum ab heute.'],
+            ['start_date' => 'Anträge können nicht rückwirkend gestellt werden. Wende dich an die Administration, falls eine Korrektur nötig ist.'],
+        ];
+        yield 'year without an entitlement' => [
+            ['absence_type' => 'urlaub', 'start_date' => '2098-08-04', 'end_date' => '2098-08-05'],
+            ['start_date' => 'Für 2098 wurde noch kein Urlaubsanspruch angelegt. Bitte wende dich an die Administration.'],
         ];
         yield 'more days than the entitlement' => [
             ['absence_type' => 'urlaub', 'start_date' => '2099-09-01', 'end_date' => '2099-10-30'],
@@ -667,7 +671,7 @@ final class SlackInteractiveControllerTest extends WebTestCase
         ]);
 
         self::assertSame(
-            ['response_action' => 'errors', 'errors' => ['start_date' => 'Im gewählten Zeitraum liegt eine Sperrfrist. Bitte wähle ein anderes Datum.']],
+            ['response_action' => 'errors', 'errors' => ['start_date' => 'Der gewählte Zeitraum überschneidet eine Sperrfrist: Inventur.']],
             json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR),
         );
     }
