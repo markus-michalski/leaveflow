@@ -33,6 +33,16 @@ final class ExplicitTime
             mktime(0, 0, 0, 1, 1, 2026),
             date_create('2026-01-01'),
             getdate(0),
+            \DateTimeImmutable::createFromFormat('Y-m-d|', '2026-01-01'),
+            \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', '2026-01-01 10:00:00'),
+            \DateTimeImmutable::createFromFormat('U', '1700000000'),
+            \DateTimeImmutable::createFromFormat($userInput, '2026-01-01'),
+            date_create_immutable_from_format('!d.m.Y', '01.01.2026'),
+            new \DateTimeImmutable('2026-01-01', timezone: new \DateTimeZone('UTC')),
+            new \DateTimeImmutable(datetime: '2026-01-01'),
+            idate('Y', 0),
+            gmmktime(0, 0, 0, 1, 1, 2026),
+            strftime('%Y', 0),
         ];
     }
 }

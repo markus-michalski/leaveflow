@@ -73,7 +73,7 @@ final class EmployeeApiService
             );
 
             // joinedAt format is already validated by #[Assert\Date] on the DTO.
-            $joinedAt = \DateTimeImmutable::createFromFormat('Y-m-d', $request->joinedAt);
+            $joinedAt = \DateTimeImmutable::createFromFormat('!Y-m-d', $request->joinedAt);
             \assert($joinedAt instanceof \DateTimeImmutable);
 
             $employee = new Employee(

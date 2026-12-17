@@ -18,6 +18,8 @@ use PhpParser\Node\Arg;
 use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\New_;
+use PhpParser\Node\Expr\StaticCall;
+use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PHPStan\Analyser\Scope;
 use PHPStan\Reflection\ReflectionProvider;
@@ -34,13 +36,19 @@ use PHPStan\Rules\RuleErrorBuilder;
  * depend on the PHP default timezone of the process.
  *
  * Reported:
- * - `new DateTime[Immutable]()` / `date_create[_immutable]()` without an
- *   argument, or with a constant string that carries no calendar date
- *   (`'now'`, `'today'`, `'+1 day'`, `'10:00'`, ...);
- * - `time()`, `microtime()`, `hrtime()`;
- * - `date()`, `gmdate()`, `idate()`, `getdate()`, `localtime()` without a
- *   timestamp, `strtotime()` without a base timestamp, `mktime()` /
- *   `gmmktime()` without all six arguments.
+ * - `new DateTime[Immutable]()` / `date_create[_immutable]()` without a
+ *   datetime argument (also when only `timezone:` is passed), or with a
+ *   constant string that carries no calendar date (`'now'`, `'today'`,
+ *   `'+1 day'`, `'10:00'`, ...);
+ * - `DateTime[Immutable]::createFromFormat()` and
+ *   `date_create[_immutable]_from_format()` with a constant format that
+ *   leaves a field open: without `!`, `|` or `U`, every field the format
+ *   does not name (year, month, day, hour, minute, second) is taken from
+ *   the current time;
+ * - `time()`, `microtime()`, `hrtime()`, `gettimeofday()`;
+ * - `date()`, `gmdate()`, `idate()`, `strftime()`, `gmstrftime()`,
+ *   `getdate()`, `localtime()` without a timestamp, `strtotime()` without
+ *   a base timestamp, `mktime()` / `gmmktime()` without all six arguments.
  *
  * Non-constant string arguments are not reported: their value is unknown
  * at analysis time.
@@ -55,7 +63,22 @@ final class NoImplicitCurrentTimeRule implements Rule
 
     private const array DATE_CREATE_FUNCTIONS = ['date_create', 'date_create_immutable'];
 
-    private const array ALWAYS_CURRENT_FUNCTIONS = ['time', 'microtime', 'hrtime'];
+    private const array DATE_CREATE_FROM_FORMAT_FUNCTIONS = ['date_create_from_format', 'date_create_immutable_from_format'];
+
+    private const array ALWAYS_CURRENT_FUNCTIONS = ['time', 'microtime', 'hrtime', 'gettimeofday'];
+
+    /**
+     * Format characters that, together, fill every field of a date and time.
+     * A format that names all six needs no `!` or `|`.
+     */
+    private const array FORMAT_FIELDS = [
+        'year' => 'Yy',
+        'month' => 'mnMF',
+        'day' => 'dj',
+        'hour' => 'HGhg',
+        'minute' => 'i',
+        'second' => 's',
+    ];
 
     /**
      * Function name => number of arguments from which the current time is
@@ -65,6 +88,8 @@ final class NoImplicitCurrentTimeRule implements Rule
         'date' => [2, 'without a timestamp'],
         'gmdate' => [2, 'without a timestamp'],
         'idate' => [2, 'without a timestamp'],
+        'strftime' => [2, 'without a timestamp'],
+        'gmstrftime' => [2, 'without a timestamp'],
         'getdate' => [1, 'without a timestamp'],
         'localtime' => [1, 'without a timestamp'],
         'strtotime' => [2, 'without a base timestamp'],
@@ -96,6 +121,7 @@ final class NoImplicitCurrentTimeRule implements Rule
         $description = match (true) {
             $node instanceof New_ => $this->describeNew($node, $scope),
             $node instanceof FuncCall => $this->describeFuncCall($node, $scope),
+            $node instanceof StaticCall => $this->describeStaticCall($node, $scope),
             default => null,
         };
 
@@ -140,6 +166,10 @@ final class NoImplicitCurrentTimeRule implements Rule
             return $this->describeDateTimeConstruction($function, $args, $scope);
         }
 
+        if (\in_array($function, self::DATE_CREATE_FROM_FORMAT_FUNCTIONS, true)) {
+            return $this->describeFromFormat($function, $args, $scope);
+        }
+
         if (isset(self::TIMESTAMP_DEFAULT_FUNCTIONS[$function])) {
             [$requiredArgs, $wording] = self::TIMESTAMP_DEFAULT_FUNCTIONS[$function];
             if (\count($args) < $requiredArgs && !$this->hasUnpackedArg($args)) {
@@ -150,27 +180,117 @@ final class NoImplicitCurrentTimeRule implements Rule
         return null;
     }
 
+    private function describeStaticCall(StaticCall $node, Scope $scope): ?string
+    {
+        if (!$node->class instanceof Name || !$node->name instanceof Identifier || $node->isFirstClassCallable()) {
+            return null;
+        }
+        if ('createfromformat' !== strtolower($node->name->name)) {
+            return null;
+        }
+
+        $className = ltrim($scope->resolveName($node->class), '\\');
+        if (!\in_array(strtolower($className), self::DATE_TIME_CLASSES, true)) {
+            return null;
+        }
+
+        return $this->describeFromFormat($className.'::createFromFormat', $node->getArgs(), $scope);
+    }
+
     /**
      * @param array<Arg> $args
      */
     private function describeDateTimeConstruction(string $callee, array $args, Scope $scope): ?string
     {
+        if ($this->hasUnpackedArg($args)) {
+            return null;
+        }
+
         if ([] === $args) {
             return $callee.'()';
         }
 
-        $first = array_values($args)[0];
-        if ($first->unpack) {
-            return null;
+        $datetime = $this->findArgument($args, 'datetime', 0);
+        if (null === $datetime) {
+            // Only named arguments such as `timezone:` were passed.
+            return $callee.'() without a datetime argument';
         }
 
-        foreach ($scope->getType($first->value)->getConstantStrings() as $constant) {
+        foreach ($scope->getType($datetime->value)->getConstantStrings() as $constant) {
             if ($this->readsCurrentDate($constant->getValue())) {
                 return \sprintf("%s('%s')", $callee, $constant->getValue());
             }
         }
 
         return null;
+    }
+
+    /**
+     * @param array<Arg> $args
+     */
+    private function describeFromFormat(string $callee, array $args, Scope $scope): ?string
+    {
+        if ($this->hasUnpackedArg($args)) {
+            return null;
+        }
+
+        $format = $this->findArgument($args, 'format', 0);
+        if (null === $format) {
+            return null;
+        }
+
+        foreach ($scope->getType($format->value)->getConstantStrings() as $constant) {
+            if ($this->formatReadsCurrentTime($constant->getValue())) {
+                return \sprintf("%s('%s') without '!' or '|'", $callee, $constant->getValue());
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The argument with the given parameter name, or, when passed by
+     * position, the one at that position. Arguments after a named one are
+     * named too, so the positional lookup stops at the first named argument.
+     *
+     * @param array<Arg> $args
+     */
+    private function findArgument(array $args, string $name, int $position): ?Arg
+    {
+        $index = 0;
+        foreach ($args as $arg) {
+            if (null !== $arg->name) {
+                if ($arg->name->toString() === $name) {
+                    return $arg;
+                }
+                continue;
+            }
+            if ($index === $position) {
+                return $arg;
+            }
+            ++$index;
+        }
+
+        return null;
+    }
+
+    /**
+     * Without `!`, `|` or a timestamp (`U`), the fields a format does not
+     * name keep the values of the current time.
+     */
+    private function formatReadsCurrentTime(string $format): bool
+    {
+        if (str_contains($format, '!') || str_contains($format, '|') || str_contains($format, 'U')) {
+            return false;
+        }
+
+        foreach (self::FORMAT_FIELDS as $characters) {
+            if (!preg_match('/['.$characters.']/', $format)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

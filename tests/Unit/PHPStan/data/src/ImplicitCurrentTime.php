@@ -34,6 +34,17 @@ final class ImplicitCurrentTime
             date_create(),
             date_create_immutable('now'),
             getdate(),
+            \DateTimeImmutable::createFromFormat('Y-m-d', '2026-01-01'),
+            \DateTime::createFromFormat('Y-m-d', '2026-01-01'),
+            date_create_from_format('Y-m-d', '2026-01-01'),
+            date_create_immutable_from_format('H:i', '10:00'),
+            new \DateTimeImmutable(timezone: new \DateTimeZone('UTC')),
+            gettimeofday(true),
+            idate('Y'),
+            localtime(),
+            gmmktime(0, 0, 0),
+            strftime('%Y'),
+            gmstrftime('%Y'),
         ];
     }
 }

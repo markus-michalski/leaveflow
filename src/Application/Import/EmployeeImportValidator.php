@@ -280,9 +280,9 @@ final readonly class EmployeeImportValidator
         }
         // Accept ISO-8601 (yyyy-mm-dd) AND German dd.mm.yyyy.
         foreach (['Y-m-d', 'd.m.Y'] as $format) {
-            $parsed = \DateTimeImmutable::createFromFormat($format, $raw);
+            $parsed = \DateTimeImmutable::createFromFormat('!'.$format, $raw);
             if ($parsed instanceof \DateTimeImmutable && $parsed->format($format) === $raw) {
-                return $parsed->setTime(0, 0);
+                return $parsed;
             }
         }
         $errors[] = \sprintf('%s "%s" ist kein gültiges Datum (yyyy-mm-dd oder dd.mm.yyyy).', $fieldName, $raw);
