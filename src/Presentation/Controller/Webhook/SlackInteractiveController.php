@@ -132,13 +132,7 @@ final class SlackInteractiveController extends AbstractController
             }
 
             if (!$this->isActorAuthorizedToDecide($actor, $leaveRequest)) {
-                if ('' !== $responseUrl) {
-                    $this->notifier->sendResponseUrl($responseUrl, [
-                        'replace_original' => false,
-                        'response_type' => 'ephemeral',
-                        'text' => 'Du bist nicht berechtigt, über diesen Antrag zu entscheiden.',
-                    ]);
-                }
+                $this->replyEphemeral($responseUrl, 'Du bist nicht berechtigt, über diesen Antrag zu entscheiden.');
                 continue;
             }
 
@@ -159,33 +153,15 @@ final class SlackInteractiveController extends AbstractController
                     ]);
                 }
             } catch (InvalidTransitionException) {
-                if ('' !== $responseUrl) {
-                    $this->notifier->sendResponseUrl($responseUrl, [
-                        'replace_original' => false,
-                        'response_type' => 'ephemeral',
-                        'text' => 'Dieser Antrag kann nicht mehr geändert werden.',
-                    ]);
-                }
+                $this->replyEphemeral($responseUrl, 'Dieser Antrag kann nicht mehr geändert werden.');
             } catch (InsufficientEntitlementBalanceException) {
-                if ('' !== $responseUrl) {
-                    $this->notifier->sendResponseUrl($responseUrl, [
-                        'replace_original' => false,
-                        'response_type' => 'ephemeral',
-                        'text' => 'Das Urlaubskontingent reicht für diese Genehmigung nicht aus. Der Antrag bleibt offen.',
-                    ]);
-                }
+                $this->replyEphemeral($responseUrl, 'Das Urlaubskontingent reicht für diese Genehmigung nicht aus. Der Antrag bleibt offen.');
 
                 // The transaction was rolled back and the EntityManager is
                 // closed; further actions in this payload cannot be saved.
                 break;
             } catch (ApprovalConflictException) {
-                if ('' !== $responseUrl) {
-                    $this->notifier->sendResponseUrl($responseUrl, [
-                        'replace_original' => false,
-                        'response_type' => 'ephemeral',
-                        'text' => 'Der Antrag wurde gerade gleichzeitig geändert. Es wurde nichts gespeichert, bitte versuche es erneut.',
-                    ]);
-                }
+                $this->replyEphemeral($responseUrl, 'Der Antrag wurde gerade gleichzeitig geändert. Es wurde nichts gespeichert, bitte versuche es erneut.');
 
                 // The EntityManager is closed after a conflict; further
                 // actions in this payload cannot be saved.
@@ -194,6 +170,20 @@ final class SlackInteractiveController extends AbstractController
         }
 
         return new JsonResponse([]);
+    }
+
+    /** Answers only the person who pressed the button; the original message stays. */
+    private function replyEphemeral(string $responseUrl, string $text): void
+    {
+        if ('' === $responseUrl) {
+            return;
+        }
+
+        $this->notifier->sendResponseUrl($responseUrl, [
+            'replace_original' => false,
+            'response_type' => 'ephemeral',
+            'text' => $text,
+        ]);
     }
 
     /**

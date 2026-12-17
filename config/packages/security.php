@@ -66,6 +66,9 @@ return static function (ContainerConfigurator $container): void {
                 'login_throttling' => [
                     'max_attempts' => 5,
                     'interval' => '15 minutes',
+                    // Keep the limiter without locking, as before symfony/lock was
+                    // installed: LOCK_DSN is for the scheduler workers only.
+                    'lock_factory' => null,
                 ],
 
                 'form_login' => [

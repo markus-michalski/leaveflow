@@ -17,6 +17,7 @@ use App\Domain\Entity\ScheduledJobConfig;
 use App\Domain\Enum\ScheduledJobRunStatus;
 use App\Domain\Repository\ScheduledJobConfigRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
 use Symfony\Component\Clock\ClockInterface;
 
 /**
@@ -34,6 +35,12 @@ use Symfony\Component\Clock\ClockInterface;
  *
  * Persists immediately in markRun — separate UnitOfWork so a handler's
  * own flush behavior doesn't bleed into our bookkeeping.
+ *
+ * A handler reports a failure from its catch block, often right after a
+ * failed flush closed the EntityManager. markRun then resets the manager
+ * first, so the failure is still recorded, and it never throws for a failure
+ * report: the handler is about to rethrow the original error and that one
+ * must not be replaced.
  */
 final readonly class ScheduledJobConfigManager implements ScheduledJobConfigManagerInterface
 {
@@ -41,6 +48,7 @@ final readonly class ScheduledJobConfigManager implements ScheduledJobConfigMana
         private ScheduledJobConfigRepository $repository,
         private EntityManagerInterface $entityManager,
         private ClockInterface $clock,
+        private ManagerRegistry $managerRegistry,
     ) {
     }
 
@@ -53,6 +61,25 @@ final readonly class ScheduledJobConfigManager implements ScheduledJobConfigMana
 
     public function markRun(string $jobName, ScheduledJobRunStatus $status, ?string $error = null): void
     {
+        if (ScheduledJobRunStatus::Failure === $status) {
+            try {
+                $this->record($jobName, $status, $error);
+            } catch (\Throwable) {
+                // Keep the error the handler is reporting; see class comment.
+            }
+
+            return;
+        }
+
+        $this->record($jobName, $status, $error);
+    }
+
+    private function record(string $jobName, ScheduledJobRunStatus $status, ?string $error): void
+    {
+        if (!$this->entityManager->isOpen()) {
+            $this->managerRegistry->resetManager();
+        }
+
         $config = $this->resolveOrCreate($jobName);
         $config->recordRun($this->clock->now(), $status, $error);
         $this->entityManager->flush();

@@ -28,6 +28,9 @@ User=www-data
 Group=www-data
 Restart=always
 RestartSec=5
+# Lock file next to the app, not in the (private) /tmp of this unit, so that a
+# worker started by hand or by cron sees the same lock.
+Environment=LOCK_DSN=flock:///var/www/leaveflow/var/lock
 
 # Hardening
 ProtectSystem=strict

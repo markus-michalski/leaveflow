@@ -15,10 +15,10 @@ namespace App\Presentation\Controller\Manager;
 
 use App\Application\Approval\ApprovalConflictException;
 use App\Application\Approval\ApprovalDecisionService;
-use App\Application\Approval\CancellationNotAllowedException;
 use App\Application\Approval\InvalidTransitionException;
 use App\Application\Approval\LeaveRequestApprovalAttribute;
 use App\Application\Approval\RejectionReasonRequiredException;
+use App\Application\Entitlement\EntitlementReleaseException;
 use App\Application\Entitlement\InsufficientEntitlementBalanceException;
 use App\Application\Input\InputValue;
 use App\Domain\Entity\Company;
@@ -199,8 +199,8 @@ final class ManagerApprovalController extends AbstractController
             ]));
         } catch (InvalidTransitionException) {
             $this->addFlash('error', $this->translator->trans('manager.approvals.flash.invalid_transition'));
-        } catch (CancellationNotAllowedException) {
-            $this->addFlash('error', $this->translator->trans('manager.approvals.flash.cancellation_not_allowed'));
+        } catch (EntitlementReleaseException) {
+            $this->addFlash('error', $this->translator->trans('manager.approvals.flash.release_failed'));
         } catch (ApprovalConflictException) {
             $this->addFlash('error', $this->translator->trans('manager.approvals.flash.conflict'));
         }

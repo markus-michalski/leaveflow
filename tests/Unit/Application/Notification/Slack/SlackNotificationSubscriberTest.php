@@ -30,6 +30,7 @@ use App\Domain\Enum\UserRole;
 use App\Domain\Event\LeaveRequestSubmittedEvent;
 use App\Domain\Repository\CompanyRepository;
 use App\Domain\ValueObject\WorkSchedule;
+use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -213,6 +214,7 @@ class SlackNotificationSubscriberTest extends TestCase
     }
 
     #[Test]
+    #[AllowMockObjectsWithoutExpectations]
     public function decisionMessageWaitsForTheFlush(): void
     {
         $this->enableSlack();
@@ -225,10 +227,19 @@ class SlackNotificationSubscriberTest extends TestCase
             context: [],
         );
 
-        $this->notifier->expects($this->once())->method('postMessage');
+        /** @var \ArrayObject<int, bool> $posts */
+        $posts = new \ArrayObject();
+        $this->notifier->method('postMessage')->willReturnCallback(static function () use ($posts): ?string {
+            $posts[] = true;
+
+            return null;
+        });
 
         $this->makeSubscriber()->onWorkflowCompleted($event);
+        self::assertCount(0, $posts, 'The message must not leave before the change is saved.');
+
         $this->afterFlush->release();
+        self::assertCount(1, $posts);
     }
 
     #[Test]

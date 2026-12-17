@@ -162,6 +162,116 @@ final class SlackInteractiveControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function approvalPostsTheDecisionToTheChannelAfterTheCommit(): void
+    {
+        $this->configureChannelPosting();
+        $connection = $this->em->getConnection();
+        $levelBefore = $connection->getTransactionNestingLevel();
+
+        $levelAtPost = null;
+        $statusAtPost = null;
+        $notifier = $this->createMock(SlackNotifierInterface::class);
+        $notifier->expects(self::once())->method('postMessage')->willReturnCallback(
+            function () use ($connection, &$levelAtPost, &$statusAtPost): ?string {
+                $levelAtPost = $connection->getTransactionNestingLevel();
+                $statusAtPost = $connection->fetchOne('SELECT status FROM leave_requests WHERE id = ?', [$this->pending->getId()]);
+
+                return null;
+            },
+        );
+        $this->useNotifier($notifier);
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('approved', $statusAtPost, 'The decision must be saved before it is announced.');
+        self::assertSame($levelBefore, $levelAtPost, 'The decision must be committed before it is announced.');
+    }
+
+    #[Test]
+    public function aFailedApprovalInAMultiActionPayloadStopsTheRemainingActions(): void
+    {
+        $entitlement = $this->em->getRepository(LeaveEntitlement::class)->findOneBy(['employee' => $this->teamMember]);
+        self::assertNotNull($entitlement);
+        $entitlement->consume(235.0); // 5h left, each request needs 16h
+        $second = $this->createSecondPendingRequest();
+        $this->em->flush();
+
+        $notifier = $this->createMock(SlackNotifierInterface::class);
+        $notifier->expects(self::once())->method('sendResponseUrl')->with(
+            'https://hooks.slack.test/r/4',
+            self::callback(static fn (array $payload): bool => \is_string($payload['text'] ?? null)
+                && str_contains($payload['text'], 'Urlaubskontingent reicht')),
+        );
+        $this->useNotifier($notifier);
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'response_url' => 'https://hooks.slack.test/r/4',
+            'actions' => [
+                ['action_id' => 'approve:'.$this->pending->getId()],
+                ['action_id' => 'approve:'.$second->getId()],
+            ],
+        ]);
+
+        // The closed EntityManager cannot save a second decision; the
+        // webhook still answers normally, so Slack does not retry.
+        self::assertResponseIsSuccessful();
+        self::assertSame(LeaveRequestStatus::Pending, $this->reloadedStatus());
+        $reloaded = $this->em->find(LeaveRequest::class, $second->getId());
+        self::assertNotNull($reloaded);
+        self::assertSame(LeaveRequestStatus::Pending, $reloaded->getStatus());
+    }
+
+    #[Test]
+    public function aVersionConflictAnswersWithAConflictMessage(): void
+    {
+        $entitlement = $this->em->getRepository(LeaveEntitlement::class)->findOneBy(['employee' => $this->teamMember]);
+        self::assertNotNull($entitlement);
+        $entitlementId = $entitlement->getId();
+        $this->em->flush();
+
+        $notifier = $this->createMock(SlackNotifierInterface::class);
+        $notifier->expects(self::once())->method('sendResponseUrl')->with(
+            'https://hooks.slack.test/r/5',
+            self::callback(static fn (array $payload): bool => false === ($payload['replace_original'] ?? null)
+                && \is_string($payload['text'] ?? null)
+                && str_contains($payload['text'], 'gleichzeitig geändert')),
+        );
+        $this->useNotifier($notifier);
+
+        // Someone else books on the entitlement after the controller loaded
+        // it: the version bump happens between load and flush.
+        $connection = $this->em->getConnection();
+        $listener = new class($connection, $entitlementId) {
+            public function __construct(private readonly \Doctrine\DBAL\Connection $connection, private readonly ?int $id)
+            {
+            }
+
+            public function onFlush(): void
+            {
+                $this->connection->executeStatement('UPDATE leave_entitlements SET version = version + 1 WHERE id = ?', [$this->id]);
+            }
+        };
+        $this->em->getEventManager()->addEventListener(\Doctrine\ORM\Events::onFlush, $listener);
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'response_url' => 'https://hooks.slack.test/r/5',
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(LeaveRequestStatus::Pending, $this->reloadedStatus());
+    }
+
+    #[Test]
     public function unknownSlackUserCannotDecide(): void
     {
         $this->post([
@@ -257,6 +367,32 @@ final class SlackInteractiveControllerTest extends WebTestCase
             'HTTP_X_SLACK_REQUEST_TIMESTAMP' => $timestamp,
             'HTTP_X_SLACK_SIGNATURE' => $signature,
         ], $body);
+    }
+
+    private function configureChannelPosting(): void
+    {
+        $this->company->setSlackBotToken(self::getContainer()->get(EncryptionServiceInterface::class)->encrypt('xoxb-test'));
+        $this->company->setSlackChannelId('C0TEST');
+        $this->em->flush();
+    }
+
+    private function createSecondPendingRequest(): LeaveRequest
+    {
+        $request = new LeaveRequest(
+            employee: $this->teamMember,
+            absenceType: $this->urlaub,
+            startDate: new \DateTimeImmutable('2099-08-03'),
+            endDate: new \DateTimeImmutable('2099-08-04'),
+            dayType: LeaveDayType::FullDay,
+            requestedAt: new \DateTimeImmutable('2099-04-02 09:00:00'),
+        );
+        $request->applyBreakdown(new LeaveBreakdown([
+            new LeaveDay(new \DateTimeImmutable('2099-08-03'), 8.0, LeaveDayStatus::Working),
+            new LeaveDay(new \DateTimeImmutable('2099-08-04'), 8.0, LeaveDayStatus::Working),
+        ]));
+        $this->em->persist($request);
+
+        return $request;
     }
 
     private function useNotifier(SlackNotifierInterface $notifier): void

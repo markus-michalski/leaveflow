@@ -576,6 +576,46 @@ final class AdminEntitlementControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function adjustingHoursOfAnEntitlementThatChangedAtTheSameTimeShowsAConflictMessage(): void
+    {
+        $entitlement = $this->createEntitlement(2027, LeaveEntitlementType::Regular, 240.0, null);
+        $this->em->flush();
+        $id = $entitlement->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/entitlements/'.$id.'/edit');
+        $form = $crawler->filter('form[data-testid="admin-entitlement-edit-form"]')->form();
+        $formName = $form->getName();
+
+        // An approval books on the entitlement between page load and save.
+        $this->client->disableReboot();
+        $currentEm = self::getContainer()->get(EntityManagerInterface::class);
+        $currentEm->getEventManager()->addEventListener(\Doctrine\ORM\Events::onFlush, new class($currentEm->getConnection(), $id) {
+            public function __construct(private readonly \Doctrine\DBAL\Connection $connection, private readonly ?int $id)
+            {
+            }
+
+            public function onFlush(): void
+            {
+                $this->connection->executeStatement('UPDATE leave_entitlements SET version = version + 1 WHERE id = ?', [$this->id]);
+            }
+        });
+        $this->client->submit($form, [
+            $formName.'[hoursGranted]' => '200.5',
+            $formName.'[reason]' => 'Korrektur Stundenkonto, Tippfehler bei Anlage',
+        ]);
+
+        self::assertResponseRedirects('/admin/entitlements?year=2027');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'gleichzeitig geändert');
+
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveEntitlement::class, $id);
+        self::assertNotNull($reloaded);
+        self::assertSame(240.0, $reloaded->getHoursGranted());
+    }
+
+    #[Test]
     public function grantAdjustmentWritesAuditEntry(): void
     {
         $entitlement = $this->createEntitlement(2027, LeaveEntitlementType::Regular, 240.0, null);

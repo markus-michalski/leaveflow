@@ -289,6 +289,42 @@ final class MyLeaveRequestControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function cancellingARequestThatWasChangedAtTheSameTimeShowsAConflictMessage(): void
+    {
+        $request = $this->createStoredRequest();
+        $this->em->flush();
+        $id = $request->getId();
+
+        $this->loginAs('employee@leaveflow.test');
+        $crawler = $this->client->request('GET', '/my/leave-requests/'.$id);
+        $form = $crawler->filter('[data-testid="leave-request-cancel"]')->form();
+
+        // A manager's decision commits between the page load and the flush.
+        $this->client->disableReboot();
+        $currentEm = self::getContainer()->get(EntityManagerInterface::class);
+        $currentEm->getEventManager()->addEventListener(\Doctrine\ORM\Events::onFlush, new class($currentEm->getConnection(), $id) {
+            public function __construct(private readonly \Doctrine\DBAL\Connection $connection, private readonly ?int $id)
+            {
+            }
+
+            public function onFlush(): void
+            {
+                $this->connection->executeStatement('UPDATE leave_requests SET version = version + 1 WHERE id = ?', [$this->id]);
+            }
+        });
+        $this->client->submit($form);
+
+        self::assertResponseRedirects('/my/leave-requests/'.$id);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('[role="alert"]', 'gleichzeitig geändert');
+
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveRequest::class, $id);
+        self::assertNotNull($reloaded);
+        self::assertSame(LeaveRequestStatus::Pending, $reloaded->getStatus());
+    }
+
+    #[Test]
     public function cancelButtonHiddenForCancelledRequest(): void
     {
         $request = $this->createStoredRequest();

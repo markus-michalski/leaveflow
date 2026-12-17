@@ -30,6 +30,7 @@ use App\Presentation\Form\LeaveEntitlementFormType;
 use App\Presentation\Form\LeaveEntitlementGrantedHoursFormType;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\OptimisticLockException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Form\FormError;
@@ -281,6 +282,10 @@ final class AdminEntitlementController extends AbstractController
                     reason: $reason,
                 ));
                 $this->entityManager->flush();
+            } catch (OptimisticLockException) {
+                $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.conflict'));
+
+                return $this->redirectToRoute('app_admin_entitlement_index');
             } catch (\InvalidArgumentException $e) {
                 // Defense in depth: form-level validation should have caught
                 // this. Surface as form error if the entity guard still fires.
@@ -347,6 +352,10 @@ final class AdminEntitlementController extends AbstractController
                     reason: $reason,
                 ));
                 $this->entityManager->flush();
+            } catch (OptimisticLockException) {
+                $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.conflict'));
+
+                return $this->redirectToRoute('app_admin_entitlement_index', ['year' => $entry->getYear()]);
             } catch (\InvalidArgumentException|\DomainException $e) {
                 $form->get('hoursGranted')->addError(new FormError($e->getMessage()));
 
@@ -399,8 +408,14 @@ final class AdminEntitlementController extends AbstractController
         }
 
         $year = $entry->getYear();
-        $this->entityManager->remove($entry);
-        $this->entityManager->flush();
+        try {
+            $this->entityManager->remove($entry);
+            $this->entityManager->flush();
+        } catch (OptimisticLockException) {
+            $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.conflict'));
+
+            return $this->redirectToRoute('app_admin_entitlement_index', ['year' => $year]);
+        }
 
         $this->addFlash('success', $this->translator->trans('admin.entitlements.flash.deleted'));
 

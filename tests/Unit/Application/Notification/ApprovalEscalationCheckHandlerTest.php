@@ -252,7 +252,7 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
     }
 
     #[Test]
-    public function flushesEscalationMarkBeforeDispatchingNotification(): void
+    public function savesNotificationsAndMarkInOneFlushPerRequest(): void
     {
         $request = $this->createPendingRequest('Jane Doe', 'EMP-0001');
         $admin = $this->createAdmin('admin@acme.test');
@@ -260,38 +260,41 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
         $this->leaveRequestRepository->method('findPendingNeedingEscalation')->willReturn([$request]);
         $this->userRepository->method('findActiveAdminsByCompany')->willReturn([$admin]);
 
-        $stampAtFlush = [];
-        $this->entityManager->method('flush')->willReturnCallback(
-            static function () use ($request, &$stampAtFlush): void {
-                $stampAtFlush[] = $request->getEscalationNotifiedAt();
-            },
-        );
-        $stampAtDispatch = null;
+        $dispatchedBeforeFlush = false;
+        $markedAtFlush = [];
+        $dispatched = 0;
         $this->dispatcher->method('dispatch')->willReturnCallback(
-            function () use (&$stampAtFlush, &$stampAtDispatch) {
-                $stampAtDispatch = [] !== $stampAtFlush && null !== $stampAtFlush[0];
+            function () use (&$dispatched) {
+                ++$dispatched;
 
                 return $this->createStub(\App\Domain\Entity\Notification::class);
+            },
+        );
+        $this->entityManager->method('flush')->willReturnCallback(
+            static function () use ($request, &$dispatched, &$dispatchedBeforeFlush, &$markedAtFlush): void {
+                $dispatchedBeforeFlush = $dispatchedBeforeFlush || $dispatched > 0;
+                $markedAtFlush[] = null !== $request->getEscalationNotifiedAt();
             },
         );
 
         ($this->createHandler())(new ApprovalEscalationCheckMessage());
 
-        self::assertTrue($stampAtDispatch, 'The escalation mark must be flushed before the notification is dispatched.');
+        self::assertTrue($dispatchedBeforeFlush, 'The notifications must be persisted by the same flush that saves the mark.');
+        self::assertTrue($markedAtFlush[0], 'The first flush must already carry the escalation mark.');
     }
 
     #[Test]
-    public function sendsNoNotificationWhenFlushFailsAndRecordsFailure(): void
+    public function aFailedFlushAbortsTheBatchAndRecordsTheFailure(): void
     {
         $request = $this->createPendingRequest('Jane Doe', 'EMP-0001');
         $admin = $this->createAdmin('admin@acme.test');
 
         $this->leaveRequestRepository->method('findPendingNeedingEscalation')->willReturn([$request]);
         $this->userRepository->method('findActiveAdminsByCompany')->willReturn([$admin]);
+        $this->dispatcher->method('dispatch')->willReturn($this->createStub(\App\Domain\Entity\Notification::class));
         $this->entityManager->method('flush')
             ->willThrowException(new \Doctrine\ORM\OptimisticLockException('stale', null));
 
-        $this->dispatcher->expects(self::never())->method('dispatch');
         $this->jobConfig->expects(self::once())->method('markRun')
             ->with(
                 ApprovalEscalationCheckHandler::JOB_NAME,
@@ -309,9 +312,10 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
     {
         $first = $this->createPendingRequest('Jane Doe', 'EMP-0001');
         $second = $this->createPendingRequest('John Roe', 'EMP-0002');
+        $third = $this->createPendingRequest('Max Moe', 'EMP-0003');
         $admin = $this->createAdmin('admin@acme.test');
 
-        $this->leaveRequestRepository->method('findPendingNeedingEscalation')->willReturn([$first, $second]);
+        $this->leaveRequestRepository->method('findPendingNeedingEscalation')->willReturn([$first, $second, $third]);
         $this->userRepository->method('findActiveAdminsByCompany')->willReturn([$admin]);
 
         $calls = 0;
@@ -324,8 +328,8 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
             },
         );
 
-        // Only the first request is notified; the second one failed to flush.
-        $this->dispatcher->expects(self::once())->method('dispatch')
+        // The third request is never touched: the second flush failed.
+        $this->dispatcher->expects(self::exactly(2))->method('dispatch')
             ->willReturn($this->createStub(\App\Domain\Entity\Notification::class));
 
         try {
@@ -334,6 +338,8 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
         } catch (\Doctrine\ORM\OptimisticLockException) {
             // expected: batch stops, next hourly run retries the rest
         }
+
+        self::assertNull($third->getEscalationNotifiedAt());
     }
 
     #[Test]
@@ -350,6 +356,8 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
 
         $this->dispatcher->expects(self::once())->method('dispatch')
             ->willReturn($this->createStub(\App\Domain\Entity\Notification::class));
+        // Run 1: one flush for the request plus the final flush. Run 2: final flush only.
+        $this->entityManager->expects(self::exactly(3))->method('flush');
 
         $handler = $this->createHandler();
         $handler(new ApprovalEscalationCheckMessage());

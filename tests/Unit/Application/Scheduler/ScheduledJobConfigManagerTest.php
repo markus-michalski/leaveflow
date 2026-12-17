@@ -18,6 +18,7 @@ use App\Domain\Entity\ScheduledJobConfig;
 use App\Domain\Enum\ScheduledJobRunStatus;
 use App\Domain\Repository\ScheduledJobConfigRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -31,6 +32,7 @@ final class ScheduledJobConfigManagerTest extends TestCase
 {
     private ScheduledJobConfigRepository&MockObject $repository;
     private EntityManagerInterface&MockObject $entityManager;
+    private ManagerRegistry&MockObject $registry;
     private MockClock $clock;
     private ScheduledJobConfigManager $manager;
 
@@ -38,11 +40,14 @@ final class ScheduledJobConfigManagerTest extends TestCase
     {
         $this->repository = $this->createMock(ScheduledJobConfigRepository::class);
         $this->entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->entityManager->method('isOpen')->willReturn(true);
+        $this->registry = $this->createMock(ManagerRegistry::class);
         $this->clock = new MockClock('2027-01-01 01:00:00');
         $this->manager = new ScheduledJobConfigManager(
             $this->repository,
             $this->entityManager,
             $this->clock,
+            $this->registry,
         );
     }
 
@@ -134,5 +139,50 @@ final class ScheduledJobConfigManagerTest extends TestCase
         self::assertCount(1, $persisted);
         self::assertInstanceOf(ScheduledJobConfig::class, $persisted[0]);
         self::assertFalse($persisted[0]->isEnabled());
+    }
+
+    #[Test]
+    public function aFailureIsStillRecordedAfterAFailedFlushClosedTheEntityManager(): void
+    {
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->method('isOpen')->willReturn(false);
+        $registry = $this->createMock(ManagerRegistry::class);
+        $registry->expects(self::once())->method('resetManager');
+        $entityManager->expects(self::once())->method('flush');
+        $config = new ScheduledJobConfig('year-transition');
+        $this->repository->method('findOneByName')->willReturn($config);
+
+        $manager = new ScheduledJobConfigManager($this->repository, $entityManager, $this->clock, $registry);
+        $manager->markRun('year-transition', ScheduledJobRunStatus::Failure, 'flush failed');
+
+        self::assertSame(ScheduledJobRunStatus::Failure, $config->getLastRunStatus());
+    }
+
+    #[Test]
+    public function reportingAFailureNeverThrowsSoTheOriginalErrorSurvives(): void
+    {
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->method('isOpen')->willReturn(true);
+        $entityManager->method('flush')->willThrowException(new \RuntimeException('database is gone'));
+        $this->repository->method('findOneByName')->willReturn(new ScheduledJobConfig('year-transition'));
+
+        $manager = new ScheduledJobConfigManager($this->repository, $entityManager, $this->clock, $this->registry);
+        $manager->markRun('year-transition', ScheduledJobRunStatus::Failure, 'original');
+
+        $this->addToAssertionCount(1);
+    }
+
+    #[Test]
+    public function reportingASuccessStillThrowsWhenSavingFails(): void
+    {
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->method('isOpen')->willReturn(true);
+        $entityManager->method('flush')->willThrowException(new \RuntimeException('database is gone'));
+        $this->repository->method('findOneByName')->willReturn(new ScheduledJobConfig('year-transition'));
+
+        $manager = new ScheduledJobConfigManager($this->repository, $entityManager, $this->clock, $this->registry);
+
+        $this->expectException(\RuntimeException::class);
+        $manager->markRun('year-transition', ScheduledJobRunStatus::Success);
     }
 }

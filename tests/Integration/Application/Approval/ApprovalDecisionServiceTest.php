@@ -16,7 +16,9 @@ namespace App\Tests\Integration\Application\Approval;
 use App\Application\Approval\ApprovalConflictException;
 use App\Application\Approval\ApprovalDecisionService;
 use App\Application\Approval\ApprovalWorkflow;
+use App\Application\Approval\CancellationNotAllowedException;
 use App\Application\Approval\InvalidTransitionException;
+use App\Application\Notification\AfterFlushQueue;
 use App\Domain\Entity\AbsenceType;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
@@ -32,18 +34,27 @@ use App\Domain\ValueObject\LeaveBreakdown;
 use App\Domain\ValueObject\LeaveDay;
 use App\Domain\ValueObject\WorkSchedule;
 use Doctrine\Common\EventManager;
+use Doctrine\DBAL\Driver\AbstractException;
+use Doctrine\DBAL\Exception\DeadlockException;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\OptimisticLockException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
- * Concurrency behaviour of manager decisions.
+ * Stale-copy behaviour of manager decisions.
  *
  * A second EntityManager on the same connection stands in for a second PHP
  * process (web UI vs. Slack button): it holds its own, possibly stale, copy
- * of the same rows.
+ * of the same rows. The two run one after the other on one connection (the
+ * test transaction), so this checks the version and status re-check, not
+ * waiting on a row lock; the lock mode itself is checked in
+ * theRequestIsReadAgainWithAWriteLockInsideTheTransaction.
  */
 #[CoversClass(ApprovalDecisionService::class)]
 final class ApprovalDecisionServiceTest extends KernelTestCase
@@ -93,6 +104,7 @@ final class ApprovalDecisionServiceTest extends KernelTestCase
         $otherService = new ApprovalDecisionService(
             $otherEm,
             self::getContainer()->get(ApprovalWorkflow::class),
+            self::getContainer()->get(AfterFlushQueue::class),
         );
 
         try {
@@ -161,10 +173,197 @@ final class ApprovalDecisionServiceTest extends KernelTestCase
         $otherService = new ApprovalDecisionService(
             $otherEm,
             self::getContainer()->get(ApprovalWorkflow::class),
+            self::getContainer()->get(AfterFlushQueue::class),
         );
 
         $this->expectException(InvalidTransitionException::class);
         $otherService->confirmCancel($staleRequest, $staleManager);
+    }
+
+    #[Test]
+    public function theRequestIsReadAgainWithAWriteLockInsideTheTransaction(): void
+    {
+        [$request, $manager] = $this->createPendingRequest();
+
+        /** @var \ArrayObject<string, bool> $state */
+        $state = new \ArrayObject(['inTransaction' => false, 'locked' => false]);
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->method('wrapInTransaction')->willReturnCallback(
+            static function (callable $work) use ($state): mixed {
+                $state['inTransaction'] = true;
+                try {
+                    return $work();
+                } finally {
+                    $state['inTransaction'] = false;
+                }
+            },
+        );
+        $entityManager->expects(self::once())->method('refresh')->with(
+            self::identicalTo($request),
+            LockMode::PESSIMISTIC_WRITE,
+        )->willReturnCallback(static function () use ($state): void {
+            $state['locked'] = true === $state['inTransaction'];
+        });
+
+        $service = new ApprovalDecisionService(
+            $entityManager,
+            self::getContainer()->get(ApprovalWorkflow::class),
+            self::getContainer()->get(AfterFlushQueue::class),
+        );
+        $service->approve($request, $manager);
+
+        self::assertTrue($state['locked'], 'The row lock only holds inside the transaction.');
+    }
+
+    /**
+     * @return iterable<string, array{\Throwable}>
+     */
+    public static function lockFailures(): iterable
+    {
+        $driver = new class('lock failure') extends AbstractException {
+        };
+
+        yield 'optimistic lock' => [new OptimisticLockException('stale', null)];
+        yield 'lock wait timeout' => [new LockWaitTimeoutException($driver, null)];
+        yield 'deadlock' => [new DeadlockException($driver, null)];
+    }
+
+    #[Test]
+    #[DataProvider('lockFailures')]
+    public function everyLockFailureBecomesAConflictAndDropsTheQueuedMessages(\Throwable $failure): void
+    {
+        [$request, $manager] = $this->createPendingRequest();
+        $queue = self::getContainer()->get(AfterFlushQueue::class);
+        /** @var \ArrayObject<int, bool> $sent */
+        $sent = new \ArrayObject();
+
+        $entityManager = $this->createStub(EntityManagerInterface::class);
+        $entityManager->method('wrapInTransaction')->willReturnCallback(
+            static function () use ($queue, $sent, $failure): never {
+                $queue->defer(static function () use ($sent): void {
+                    $sent[] = true;
+                });
+
+                throw $failure;
+            },
+        );
+
+        $service = new ApprovalDecisionService(
+            $entityManager,
+            self::getContainer()->get(ApprovalWorkflow::class),
+            $queue,
+        );
+
+        try {
+            $service->reject($request, $manager, 'Teambesetzung');
+            self::fail('The lock failure must become a conflict.');
+        } catch (ApprovalConflictException $e) {
+            self::assertSame($failure, $e->getPrevious());
+        }
+
+        $queue->release();
+        self::assertCount(0, $sent, 'A decision that was not saved must not announce itself.');
+    }
+
+    #[Test]
+    public function messagesLeaveOnlyAfterTheTransactionHasCommitted(): void
+    {
+        [$request, $manager] = $this->createPendingRequest();
+        $connection = $this->em->getConnection();
+        $levelBefore = $connection->getTransactionNestingLevel();
+        $queue = self::getContainer()->get(AfterFlushQueue::class);
+
+        $levelAtSend = null;
+        $queue->defer(static function () use ($connection, &$levelAtSend): void {
+            $levelAtSend = $connection->getTransactionNestingLevel();
+        });
+
+        $this->service->approve($request, $manager);
+
+        // Doctrine's flush event fires one level deep, inside the transaction.
+        self::assertSame($levelBefore, $levelAtSend, 'The message was sent before the COMMIT.');
+    }
+
+    #[Test]
+    public function aMessageQueuedByAFailedDecisionIsNotSentByTheNextFlush(): void
+    {
+        [$request, $manager, $entitlement] = $this->createPendingRequest();
+        $entitlementId = $entitlement->getId();
+        self::assertNotNull($entitlementId);
+        $queue = self::getContainer()->get(AfterFlushQueue::class);
+
+        // Another process books on the entitlement, so this decision fails.
+        $otherEm = $this->createSecondEntityManager();
+        $otherEntitlement = $otherEm->find(LeaveEntitlement::class, $entitlementId);
+        self::assertNotNull($otherEntitlement);
+        $otherEntitlement->consume(16.0);
+        $otherEm->flush();
+
+        /** @var \ArrayObject<int, bool> $sent */
+        $sent = new \ArrayObject();
+        $queue->defer(static function () use ($sent): void {
+            $sent[] = true;
+        });
+
+        try {
+            $this->service->approve($request, $manager);
+            self::fail('A stale entitlement must fail the decision.');
+        } catch (ApprovalConflictException) {
+        }
+
+        // The closed EntityManager is replaced for the next unit of work.
+        self::getContainer()->get('doctrine')->resetManager();
+        self::getContainer()->get(EntityManagerInterface::class)->flush();
+
+        self::assertCount(0, $sent);
+    }
+
+    #[Test]
+    public function aFlushOutsideADecisionReleasesQueuedMessages(): void
+    {
+        $queue = self::getContainer()->get(AfterFlushQueue::class);
+        /** @var \ArrayObject<int, bool> $sent */
+        $sent = new \ArrayObject();
+        $queue->defer(static function () use ($sent): void {
+            $sent[] = true;
+        });
+
+        $this->em->flush();
+
+        self::assertCount(1, $sent, 'The Doctrine listener must release the queue after a flush.');
+    }
+
+    #[Test]
+    public function cancelDirectWithdrawsAPendingRequest(): void
+    {
+        [$request, , $entitlement] = $this->createPendingRequest();
+        $employee = $request->getEmployee();
+
+        $this->service->cancelDirect($request, $employee);
+
+        self::assertSame('cancelled', $this->statusInDatabase($request));
+        self::assertSame(0.0, $this->hoursUsedInDatabase($entitlement));
+    }
+
+    #[Test]
+    public function requestCancelOfAStartedLeaveIsRefusedWithoutClosingTheEntityManager(): void
+    {
+        [$request, $manager] = $this->createPendingRequest();
+        $this->service->approve($request, $manager);
+        // Move the start into the past.
+        $this->em->getConnection()->executeStatement(
+            'UPDATE leave_requests SET start_date = ? WHERE id = ?',
+            ['2000-01-03', $request->getId()],
+        );
+        $this->em->refresh($request);
+
+        try {
+            $this->service->requestCancel($request, $request->getEmployee());
+            self::fail('A leave that has started cannot be cancelled by the employee.');
+        } catch (CancellationNotAllowedException) {
+        }
+
+        self::assertTrue($this->em->isOpen());
     }
 
     #[Test]

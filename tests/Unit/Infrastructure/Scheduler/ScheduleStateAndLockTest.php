@@ -66,7 +66,7 @@ final class ScheduleStateAndLockTest extends TestCase
     }
 
     #[Test]
-    public function twoWorkersDoNotRunTheSameTickTwice(): void
+    public function twoWorkersOnTheSameStateDoNotRunTheSameTickTwice(): void
     {
         $clock = new MockClock('2026-12-17 09:59:00', 'Europe/Berlin');
 
@@ -77,6 +77,40 @@ final class ScheduleStateAndLockTest extends TestCase
 
         $clock->modify('2026-12-17 10:00:30');
         $messages = [...$this->collect($workerA), ...$this->collect($workerB)];
+
+        self::assertCount(1, array_filter($messages, static fn (object $m): bool => $m instanceof ApprovalEscalationCheckMessage));
+    }
+
+    #[Test]
+    public function aWorkerThatCannotTakeTheLockGeneratesNothing(): void
+    {
+        $clock = new MockClock('2026-12-17 09:59:00', 'Europe/Berlin');
+
+        // Another worker (any process sharing the store) already holds the lock.
+        $otherWorkersLock = $this->lockFactory->createLock('scheduler_notifications');
+        self::assertTrue($otherWorkersLock->acquire());
+
+        $worker = $this->generator(new NotificationSchedule($this->cache, $this->lockFactory), 'notifications', $clock);
+        $this->collect($worker);
+        $clock->modify('2026-12-17 10:00:30');
+
+        self::assertSame([], $this->collect($worker), 'Without the lock, parallel workers would both run the job.');
+    }
+
+    #[Test]
+    public function aLongOutageRunsAnHourlyJobOnlyOnce(): void
+    {
+        $clock = new MockClock('2026-12-17 09:00:30', 'Europe/Berlin');
+        $first = $this->generator(new NotificationSchedule($this->cache, $this->lockFactory), 'notifications', $clock);
+        $this->collect($first);
+        unset($first);
+        gc_collect_cycles();
+
+        // No worker for five hours; the hourly job was due five times.
+        $clock->modify('2026-12-17 14:30:00');
+        $second = $this->generator(new NotificationSchedule($this->cache, $this->lockFactory), 'notifications', $clock);
+
+        $messages = $this->collect($second);
 
         self::assertCount(1, array_filter($messages, static fn (object $m): bool => $m instanceof ApprovalEscalationCheckMessage));
     }

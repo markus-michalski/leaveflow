@@ -16,7 +16,8 @@ use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigura
 return static function (ContainerConfigurator $container): void {
     // Used by the scheduler so two workers on the same schedule never run
     // the same job twice. "flock" works for workers on one host; workers on
-    // several hosts need a shared store (see docs/DEPLOYMENT.md).
+    // several hosts need a shared store (see docs/DEPLOYMENT.md). Login
+    // throttling does not use it (see security.php).
     $container->extension('framework', [
         'lock' => '%env(LOCK_DSN)%',
     ]);

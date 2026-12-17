@@ -4,13 +4,15 @@ Production-deployment notes for LeaveFlow. Companion to `docs/ROADMAP.md` (which
 
 ## Scheduled jobs (systemd / cron)
 
-LeaveFlow uses [Symfony Scheduler](https://symfony.com/doc/current/scheduler.html) for time-driven background work. Three jobs ship today:
+LeaveFlow uses [Symfony Scheduler](https://symfony.com/doc/current/scheduler.html) for time-driven background work. Five jobs ship today:
 
 | Name | Cadence | Purpose |
 |---|---|---|
 | `year-transition` | `0 1 1 1 *` (Jan 1, 01:00) | Rolls last year's remaining Regular balance into Carryover entries |
 | `entitlement-expiry-check` | `0 3 * * *` (daily 03:00) | Notifies employees about Carryover entries expiring within 30 days |
 | `approval-escalation-check` | `0 * * * *` (hourly) | Notifies admins about Pending requests past their company's escalation threshold |
+| `illness-alert-check` | `0 6 * * *` (daily 06:00) | Alerts admins about employees with repeated illness absences |
+| `exit-deactivation-check` | `0 7 * * *` (daily 07:00) | Deactivates the user accounts of employees whose exit date has been reached |
 
 Each job has a row in `scheduled_job_configs` (DB-backed toggle + last-run state). Admins control the on/off state via:
 - `/admin/scheduled-jobs` (UI)
@@ -20,8 +22,8 @@ Each job has a row in `scheduled_job_configs` (DB-backed toggle + last-run state
 
 The schedules are split across two messenger transports so a stuck notification queue can't delay the year-end work:
 
-- `scheduler_notifications` — drives the daily expiry sweep + hourly escalation sweep. High-frequency, user-facing.
-- `scheduler_maintenance` — drives the annual year-transition. Low-frequency, mutates entitlement state.
+- `scheduler_notifications` — drives the daily expiry sweep, the hourly escalation sweep and the daily illness alert. High-frequency, user-facing.
+- `scheduler_maintenance` — drives the annual year-transition and the daily exit deactivation. Low-frequency, mutates entitlement and account state.
 
 In production you run **two separate workers**, one per transport. Both must be alive for the schedule to fire.
 
@@ -29,8 +31,10 @@ In production you run **two separate workers**, one per transport. Both must be 
 
 Both schedules are *stateful* and *locked*:
 
-- **State:** each schedule stores its last run in the application cache (`cache.app`). A worker that starts after a due time, for example after a restart or a short outage, runs the missed job once (only the last missed run per job, not one per missed tick). The cache lives in `var/cache/`, so `cache:clear` during a deploy resets the state: a job that fell due while the workers were stopped for the deploy is not caught up. For the year transition (Jan 1, 01:00) run `app:entitlement:year-transition --year=N` manually if a deploy or a longer outage covers that window.
-- **Lock:** only one worker per schedule generates messages at a time, so two workers (or an old and a new one during a restart) never run the same job twice. The lock store is set with `LOCK_DSN`. The default `flock` works when all workers run on the same host and see the same lock directory (see the `PrivateTmp` note below). Workers on several hosts or in separate containers need a store they all reach, for example Redis (`LOCK_DSN=redis://redis-host`).
+- **State:** each schedule stores its last run in the application cache (`cache.app`). A worker that starts after a due time, for example after a restart or a short outage, runs the missed job once (only the last missed run per job, not one per missed tick). With the default filesystem cache the state lives in `var/cache/` on that host, so `cache:clear` during a deploy resets it: a job that fell due while the workers were stopped for the deploy is not caught up. For the year transition (Jan 1, 01:00) run `app:entitlement:year-transition --year=N` manually if a deploy or a longer outage covers that window.
+- **Lock:** only one worker per schedule generates messages at a time, so two workers (or an old and a new one during a restart) never run the same job twice. The lock store is set with `LOCK_DSN`. The default `flock` works when all workers run on the same host and see the same lock directory (see the `PrivateTmp` note below).
+- **Several hosts or containers:** state and lock must both be shared. A shared `LOCK_DSN` alone is not enough: each host would keep its own last-run state in its own `cache.app`, and a worker with an older state would run a job again that another host already ran. Point `framework.cache.app` at a shared adapter (for example `cache.adapter.redis` with a Redis DSN) and `LOCK_DSN` at the same Redis (`LOCK_DSN=redis://redis-host`). A shared Redis also keeps the state across `cache:clear`.
+- **Killed workers:** a `flock` lock is released by the kernel when the process dies. A lock in a store with an expiry, such as Redis, stays until its time-to-live runs out when a worker is killed (SIGKILL, out-of-memory kill). The next worker then starts late, up to one cadence of the schedule, but the job does not run twice. Prefer `flock` on one host.
 
 ### Option A — systemd service (recommended)
 
@@ -50,6 +54,7 @@ User=www-data
 Group=www-data
 Restart=always
 RestartSec=5
+Environment=LOCK_DSN=flock:///var/www/leaveflow/var/lock
 
 # Hardening
 ProtectSystem=strict
@@ -70,7 +75,7 @@ sudo systemctl enable --now leaveflow-scheduler-notifications.service
 sudo systemctl enable --now leaveflow-scheduler-maintenance.service
 ```
 
-`PrivateTmp=true` gives each service its own `/tmp`, where the default `flock` store keeps its lock files. Point the store at a directory every worker process shares instead, for example `LOCK_DSN=flock:///var/www/leaveflow/var/lock` in `.env.local` (the directory must exist and be writable by `www-data`), so a worker started by hand sees the same lock as the service.
+`PrivateTmp=true` gives each service its own `/tmp`, where the default `flock` store keeps its lock files. The example units therefore set `LOCK_DSN=flock:///var/www/leaveflow/var/lock`, a directory below the app that every worker process shares (it is created on first use and must be writable by `www-data`). Put the same value into `.env.local` so a worker started by hand sees the same lock as the service.
 
 Examples live at `docs/examples/systemd/`.
 
@@ -79,6 +84,30 @@ Examples live at `docs/examples/systemd/`.
 systemctl status leaveflow-scheduler-*      # running workers
 journalctl -u leaveflow-scheduler-notifications.service --since '1 hour ago'
 ```
+
+### Deploying a new version
+
+The workers are long-running processes: after a deploy they keep the old code and the old compiled container until they exit. `cache:clear` also removes the container files the old process still loads on demand. After the migrations and `cache:clear`, restart both services:
+
+```bash
+sudo systemctl restart leaveflow-scheduler-notifications.service leaveflow-scheduler-maintenance.service
+```
+
+`systemctl restart` is the reliable way: `messenger:stop-workers` keeps its signal in `cache.app`, which `cache:clear` has just emptied.
+
+### Upgrading from the timer units
+
+Earlier versions of the examples used `Type=oneshot` services started every minute by `.timer` units. To switch an existing installation:
+
+```bash
+sudo systemctl disable --now leaveflow-scheduler-notifications.timer leaveflow-scheduler-maintenance.timer
+sudo rm /etc/systemd/system/leaveflow-scheduler-*.timer
+sudo cp docs/examples/systemd/*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now leaveflow-scheduler-notifications.service leaveflow-scheduler-maintenance.service
+```
+
+Check the paths and the user in the copied units first. Installations that start workers from cron can keep doing so (Option B).
 
 ### Option B — crontab (fallback)
 
@@ -118,12 +147,12 @@ For now the `/admin/scheduled-jobs` page is the source of truth — it surfaces 
 
 ## Environment variables
 
-See `.env.example` for the canonical list. The non-obvious ones:
+See `.env` for the defaults and the comments next to them. The non-obvious ones:
 
 - `MESSENGER_TRANSPORT_DSN` — points async messenger work (mail dispatch, etc.) at the right transport. Use `doctrine://default` for SMB-scale deployments; switch to AMQP if you have a real broker.
 - `MAILER_DSN` — production should use a real SMTP relay. Local dev is wired to Mailpit on `localhost:1025` via `compose.yaml`.
 - `APP_SECRET` — must be unique per deployment. Symfony uses it for CSRF tokens and signing.
-- `LOCK_DSN` — lock store for the scheduler workers. `flock` (default) for workers on one host; a shared store such as `redis://host` when workers run on several hosts or in separate containers.
+- `LOCK_DSN` — lock store for the scheduler workers (login throttling does not use it). `flock` (default) for workers on one host; `redis://host` when workers run on several hosts or in separate containers, together with a shared `cache.app` (see *How missed and duplicate runs are handled*).
 
 ## Database
 

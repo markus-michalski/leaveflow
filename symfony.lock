@@ -225,7 +225,7 @@
             "ref": "472277fb1c5d4445a9f474a9c2dd66c9b59a3167"
         },
         "files": [
-            "config/packages/lock.yaml"
+            "config/packages/lock.php"
         ]
     },
     "symfony/mailer": {

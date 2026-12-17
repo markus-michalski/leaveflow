@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Application\Notification;
 
+use App\Application\Notification\AfterFlushQueue;
 use App\Application\Notification\NotificationDispatcher;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Notification;
@@ -21,6 +22,7 @@ use App\Domain\Enum\NotificationType;
 use App\Domain\Enum\UserRole;
 use App\Domain\Repository\NotificationPreferenceRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -47,12 +49,14 @@ final class NotificationDispatcherTest extends TestCase
     private NotificationPreferenceRepository&MockObject $preferences;
     private TranslatorInterface&MockObject $translator;
     private MockClock $clock;
+    private AfterFlushQueue $afterFlush;
     private User $recipient;
 
     protected function setUp(): void
     {
         $this->em = $this->createMock(EntityManagerInterface::class);
         $this->mailer = $this->createMock(MailerInterface::class);
+        $this->afterFlush = new AfterFlushQueue();
         $this->preferences = $this->createMock(NotificationPreferenceRepository::class);
         $this->translator = $this->createMock(TranslatorInterface::class);
         $this->clock = new MockClock('2026-05-02 09:00:00', 'UTC');
@@ -69,6 +73,7 @@ final class NotificationDispatcherTest extends TestCase
             preferences: $this->preferences,
             translator: $this->translator,
             clock: $this->clock,
+            afterFlush: $this->afterFlush,
         );
     }
 
@@ -119,6 +124,7 @@ final class NotificationDispatcherTest extends TestCase
             recipient: $this->recipient,
             payload: [],
         );
+        $this->afterFlush->release();
 
         self::assertNotNull($captured);
         self::assertSame(
@@ -148,6 +154,7 @@ final class NotificationDispatcherTest extends TestCase
             relatedEntityType: 'App\\Domain\\Entity\\LeaveRequest',
             relatedEntityId: 17,
         );
+        $this->afterFlush->release();
 
         self::assertNotNull($captured);
         self::assertSame('App\\Domain\\Entity\\LeaveRequest', $captured->getRelatedEntityType());
@@ -184,6 +191,7 @@ final class NotificationDispatcherTest extends TestCase
             recipient: $this->recipient,
             payload: ['employeeName' => 'Jane Doe'],
         );
+        $this->afterFlush->release();
 
         self::assertNotNull($captured);
         self::assertSame(
@@ -224,6 +232,7 @@ final class NotificationDispatcherTest extends TestCase
             recipient: $this->recipient,
             payload: [],
         );
+        $this->afterFlush->release();
     }
 
     #[Test]
@@ -252,6 +261,7 @@ final class NotificationDispatcherTest extends TestCase
             recipient: $this->recipient,
             payload: ['decision' => 'approved', 'absenceTypeName' => 'Urlaub'],
         );
+        $this->afterFlush->release();
     }
 
     #[Test]
@@ -276,6 +286,7 @@ final class NotificationDispatcherTest extends TestCase
             recipient: $this->recipient,
             payload: ['decision' => 'denied', 'absenceTypeName' => 'Urlaub'],
         );
+        $this->afterFlush->release();
     }
 
     #[Test]
@@ -305,5 +316,51 @@ final class NotificationDispatcherTest extends TestCase
             recipient: $this->recipient,
             payload: ['employeeName' => 'Jane Doe', 'startDate' => '06.07.2026'],
         );
+        $this->afterFlush->release();
+    }
+
+    #[Test]
+    #[AllowMockObjectsWithoutExpectations]
+    public function holdsTheEmailBackUntilTheFlushHasSucceeded(): void
+    {
+        $this->preferences->method('isEmailEnabledFor')->willReturn(true);
+        $this->translator->method('trans')->willReturn('Betreff');
+
+        /** @var \ArrayObject<int, bool> $sent */
+        $sent = new \ArrayObject();
+        $this->mailer->method('send')->willReturnCallback(static function () use ($sent): void {
+            $sent[] = true;
+        });
+
+        $this->createDispatcher()->dispatch(
+            type: NotificationType::ApprovalRequested,
+            recipient: $this->recipient,
+            payload: ['employeeName' => 'Jane Doe'],
+        );
+
+        self::assertCount(0, $sent, 'The e-mail must not leave before the change is saved.');
+
+        $this->afterFlush->release();
+
+        self::assertCount(1, $sent);
+    }
+
+    #[Test]
+    #[AllowMockObjectsWithoutExpectations]
+    public function dropsTheEmailWhenTheFlushFails(): void
+    {
+        $this->preferences->method('isEmailEnabledFor')->willReturn(true);
+        $this->translator->method('trans')->willReturn('Betreff');
+        $this->mailer->expects(self::never())->method('send');
+
+        $this->createDispatcher()->dispatch(
+            type: NotificationType::ApprovalRequested,
+            recipient: $this->recipient,
+            payload: ['employeeName' => 'Jane Doe'],
+        );
+
+        // A failed flush closes the EntityManager, which clears it.
+        $this->afterFlush->discard();
+        $this->afterFlush->release();
     }
 }
