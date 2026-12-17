@@ -31,7 +31,7 @@ use SymfonyCasts\Bundle\ResetPassword\ResetPasswordHelperInterface;
  */
 final class ResetPasswordControllerTest extends WebTestCase
 {
-    private const string NEW_PASSWORD = 'brand-new-secret-42';
+    private string $newPassword;
 
     private KernelBrowser $client;
     private EntityManagerInterface $em;
@@ -39,6 +39,7 @@ final class ResetPasswordControllerTest extends WebTestCase
 
     protected function setUp(): void
     {
+        $this->newPassword = bin2hex(random_bytes(6)).'-new-pw';
         $this->client = self::createClient();
         $this->em = self::getContainer()->get(EntityManagerInterface::class);
         $this->seed();
@@ -59,8 +60,8 @@ final class ResetPasswordControllerTest extends WebTestCase
         $form = $crawler->filter('form[data-testid="reset-change-form"]')->form();
         $name = $form->getName();
         $this->client->submit($form, [
-            $name.'[plainPassword][first]' => self::NEW_PASSWORD,
-            $name.'[plainPassword][second]' => self::NEW_PASSWORD,
+            $name.'[plainPassword][first]' => $this->newPassword,
+            $name.'[plainPassword][second]' => $this->newPassword,
         ]);
 
         self::assertResponseRedirects('/login');
@@ -69,7 +70,7 @@ final class ResetPasswordControllerTest extends WebTestCase
         $reloaded = $this->em->find(User::class, $this->userId);
         self::assertNotNull($reloaded);
         $hasher = self::getContainer()->get(UserPasswordHasherInterface::class);
-        self::assertTrue($hasher->isPasswordValid($reloaded, self::NEW_PASSWORD));
+        self::assertTrue($hasher->isPasswordValid($reloaded, $this->newPassword));
         self::assertFalse($hasher->isPasswordValid($reloaded, AppFixtures::DEFAULT_PASSWORD));
 
         // The token is single-use.
