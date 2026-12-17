@@ -15,6 +15,7 @@ namespace App\Application\Notification\Slack;
 
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveRequest;
+use App\Domain\Enum\LeaveRequestTransition;
 
 /**
  * Builds Slack Block Kit payloads for leave-request events.
@@ -23,8 +24,8 @@ use App\Domain\Entity\LeaveRequest;
  */
 final readonly class SlackBlockBuilder
 {
-    private const string ACTION_APPROVE = 'approve';
-    private const string ACTION_REJECT = 'reject';
+    private const string ACTION_APPROVE = LeaveRequestTransition::Approve->value;
+    private const string ACTION_REJECT = LeaveRequestTransition::Reject->value;
 
     /**
      * Notification posted when a new leave request needs approval.

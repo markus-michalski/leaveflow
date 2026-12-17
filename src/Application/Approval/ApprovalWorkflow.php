@@ -16,6 +16,7 @@ namespace App\Application\Approval;
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveRequest;
 use App\Domain\Enum\LeaveRequestStatus;
+use App\Domain\Enum\LeaveRequestTransition;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Workflow\WorkflowInterface;
 
@@ -45,7 +46,7 @@ final class ApprovalWorkflow
 
     public function approve(LeaveRequest $request, Employee $approver): void
     {
-        $this->apply($request, 'approve', ['actor' => $approver]);
+        $this->apply($request, LeaveRequestTransition::Approve->value, ['actor' => $approver]);
     }
 
     public function reject(LeaveRequest $request, Employee $approver, string $reason): void
@@ -54,7 +55,7 @@ final class ApprovalWorkflow
             throw new RejectionReasonRequiredException();
         }
 
-        $this->apply($request, 'reject', [
+        $this->apply($request, LeaveRequestTransition::Reject->value, [
             'actor' => $approver,
             'reason' => trim($reason),
         ]);
@@ -68,8 +69,8 @@ final class ApprovalWorkflow
     public function cancelDirect(LeaveRequest $request, Employee $actor): void
     {
         $transition = match ($request->getStatus()) {
-            LeaveRequestStatus::Pending => 'cancel_pending',
-            LeaveRequestStatus::Recorded => 'cancel_recorded',
+            LeaveRequestStatus::Pending => LeaveRequestTransition::CancelPending->value,
+            LeaveRequestStatus::Recorded => LeaveRequestTransition::CancelRecorded->value,
             default => null,
         };
 
@@ -94,12 +95,12 @@ final class ApprovalWorkflow
             }
         }
 
-        $this->apply($request, 'request_cancel', ['actor' => $actor]);
+        $this->apply($request, LeaveRequestTransition::RequestCancel->value, ['actor' => $actor]);
     }
 
     public function confirmCancel(LeaveRequest $request, Employee $manager): void
     {
-        $this->apply($request, 'confirm_cancel', ['actor' => $manager]);
+        $this->apply($request, LeaveRequestTransition::ConfirmCancel->value, ['actor' => $manager]);
     }
 
     public function denyCancel(LeaveRequest $request, Employee $manager, string $reason): void
@@ -108,7 +109,7 @@ final class ApprovalWorkflow
             throw new RejectionReasonRequiredException();
         }
 
-        $this->apply($request, 'deny_cancel', [
+        $this->apply($request, LeaveRequestTransition::DenyCancel->value, [
             'actor' => $manager,
             'reason' => trim($reason),
         ]);

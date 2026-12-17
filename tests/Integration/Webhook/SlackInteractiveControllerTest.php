@@ -21,6 +21,7 @@ use App\Domain\Entity\Department;
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveEntitlement;
 use App\Domain\Entity\LeaveRequest;
+use App\Domain\Entity\LeaveRequestAuditEntry;
 use App\Domain\Entity\Location;
 use App\Domain\Entity\User;
 use App\Domain\Enum\LeaveDayStatus;
@@ -289,6 +290,111 @@ final class SlackInteractiveControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function ownRequestCannotBeDecidedAndTheReplyFollowsTheDefaultLocale(): void
+    {
+        $this->expectEphemeralReply('Du bist nicht berechtigt');
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => 'U0MEMBER'],
+            'response_url' => 'https://hooks.slack.test/r/9',
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(LeaveRequestStatus::Pending, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function personalRepliesFollowTheLocaleOfTheActor(): void
+    {
+        $user = $this->teamMember->getUser();
+        self::assertNotNull($user);
+        $user->setLocale('en');
+        $this->em->flush();
+        $this->expectEphemeralReply('You are not allowed');
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => 'U0MEMBER'],
+            'response_url' => 'https://hooks.slack.test/r/9',
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(LeaveRequestStatus::Pending, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function rejectionStoresTheReasonInTheDefaultLocale(): void
+    {
+        $lead = $this->em->getRepository(User::class)->findOneBy(['email' => 'lead@leaveflow.test']);
+        self::assertNotNull($lead);
+        $lead->setLocale('en');
+        $this->em->flush();
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'actions' => [['action_id' => 'reject:'.$this->pending->getId()]],
+        ]);
+
+        self::assertSame(LeaveRequestStatus::Rejected, $this->reloadedStatus());
+        $audit = $this->em->getRepository(LeaveRequestAuditEntry::class)->findOneBy([
+            'leaveRequest' => $this->pending->getId(),
+            'transition' => 'reject',
+        ]);
+        self::assertNotNull($audit);
+        self::assertSame('Abgelehnt über Slack', $audit->getReason());
+    }
+
+    #[Test]
+    public function modalSubmissionWithMissingFieldsAnswersWithAFieldError(): void
+    {
+        $this->postModal(['absence_type' => ['value' => ['selected_option' => ['value' => (string) $this->urlaub->getId()]]]]);
+
+        self::assertSame(
+            ['response_action' => 'errors', 'errors' => ['absence_type' => 'Bitte alle Felder ausfüllen.']],
+            json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR),
+        );
+    }
+
+    #[Test]
+    public function modalSubmissionWithEndBeforeStartAnswersInTheLocaleOfTheEmployee(): void
+    {
+        $user = $this->teamMember->getUser();
+        self::assertNotNull($user);
+        $user->setLocale('en');
+        $this->em->flush();
+
+        $this->postModal([
+            'absence_type' => ['value' => ['selected_option' => ['value' => (string) $this->urlaub->getId()]]],
+            'start_date' => ['value' => ['selected_date' => '2099-08-04']],
+            'end_date' => ['value' => ['selected_date' => '2099-08-03']],
+        ]);
+
+        self::assertSame(
+            ['response_action' => 'errors', 'errors' => ['end_date' => 'The end date must not be before the start date.']],
+            json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR),
+        );
+    }
+
+    #[Test]
+    public function modalSubmissionFromAnUnknownSlackUserIsRejected(): void
+    {
+        $this->post([
+            'type' => 'view_submission',
+            'user' => ['id' => 'U0STRANGER'],
+            'view' => ['callback_id' => 'leave_request_submit'],
+        ]);
+
+        self::assertSame(
+            ['response_action' => 'errors', 'errors' => ['absence_type' => 'Dein Slack-Account ist nicht mit LeaveFlow verknüpft.']],
+            json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR),
+        );
+    }
+
+    #[Test]
     public function payloadWithoutTypeIsAnsweredWithAnEmptyObject(): void
     {
         $this->post(['user' => ['id' => self::LEAD_SLACK_ID]]);
@@ -367,6 +473,31 @@ final class SlackInteractiveControllerTest extends WebTestCase
             'HTTP_X_SLACK_REQUEST_TIMESTAMP' => $timestamp,
             'HTTP_X_SLACK_SIGNATURE' => $signature,
         ], $body);
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     */
+    private function postModal(array $values): void
+    {
+        $this->post([
+            'type' => 'view_submission',
+            'user' => ['id' => 'U0MEMBER'],
+            'view' => ['callback_id' => 'leave_request_submit', 'state' => ['values' => $values]],
+        ]);
+        self::assertResponseIsSuccessful();
+    }
+
+    private function expectEphemeralReply(string $text): void
+    {
+        $notifier = $this->createMock(SlackNotifierInterface::class);
+        $notifier->expects(self::once())->method('sendResponseUrl')->with(
+            'https://hooks.slack.test/r/9',
+            self::callback(static fn (array $payload): bool => 'ephemeral' === ($payload['response_type'] ?? null)
+                && \is_string($payload['text'] ?? null)
+                && str_contains($payload['text'], $text)),
+        );
+        $this->useNotifier($notifier);
     }
 
     private function configureChannelPosting(): void

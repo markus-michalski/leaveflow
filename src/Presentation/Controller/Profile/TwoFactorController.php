@@ -15,23 +15,27 @@ namespace App\Presentation\Controller\Profile;
 
 use App\Application\TwoFactor\TwoFactorEnrollmentService;
 use App\Domain\Entity\User;
-use Endroid\QrCode\Builder\Builder;
-use Endroid\QrCode\Encoding\Encoding;
-use Endroid\QrCode\ErrorCorrectionLevel;
-use Endroid\QrCode\Writer\SvgWriter;
+use App\Presentation\TwoFactor\TotpQrCode;
 use Scheb\TwoFactorBundle\Security\TwoFactor\Provider\Totp\TotpAuthenticatorInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Http\Attribute\CurrentUser;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
+/**
+ * Setting up 2FA: QR code, confirmation with a first code, and the one-time
+ * display of the backup codes. Changes to an active setup live in
+ * TwoFactorManagementController.
+ */
 #[Route('/profile/2fa', name: 'app_profile_2fa_')]
 #[IsGranted('ROLE_USER')]
 final class TwoFactorController extends AbstractController
 {
-    private const string CODES_SESSION_KEY = '_2fa_backup_codes_plaintext';
+    /** Plaintext backup codes on their single way to the codes page. */
+    public const string CODES_SESSION_KEY = '_2fa_backup_codes_plaintext';
 
     public function __construct(
         private readonly TotpAuthenticatorInterface $totpAuthenticator,
@@ -47,9 +51,8 @@ final class TwoFactorController extends AbstractController
      * way an abandoned setup doesn't leave a half-configured User row.
      */
     #[Route('/setup', name: 'setup', methods: ['GET'])]
-    public function setup(Request $request): Response
+    public function setup(Request $request, #[CurrentUser] User $user): Response
     {
-        $user = $this->requireUser();
         if ($user->isTotpAuthenticationEnabled()) {
             return $this->redirectToRoute('app_profile');
         }
@@ -62,34 +65,12 @@ final class TwoFactorController extends AbstractController
             $session->set('2fa_setup_secret', $candidate);
         }
 
-        $qrSvg = $this->renderQrCode($this->buildOtpauthUrl($user->getEmail(), $candidate));
+        $qrSvg = TotpQrCode::svg($user->getEmail(), $candidate);
 
         return $this->render('profile/2fa/setup.html.twig', [
             'secret' => $candidate,
             'qrSvg' => $qrSvg,
         ]);
-    }
-
-    /**
-     * Builds the otpauth:// URI that authenticator apps consume. We
-     * synthesize it directly rather than asking the TotpAuthenticator
-     * service so the candidate secret stays in the session only — the
-     * User entity never sees it until the user proves they can read it
-     * back from their phone.
-     *
-     * Parameters mirror config/packages/scheb_2fa.yaml so the QR-issued
-     * configuration matches what {@see TotpConfiguration} validates
-     * against on login.
-     */
-    private function buildOtpauthUrl(string $email, string $secretBase32): string
-    {
-        return \sprintf(
-            'otpauth://totp/%s:%s?secret=%s&issuer=%s&algorithm=SHA1&digits=6&period=30',
-            rawurlencode('LeaveFlow'),
-            rawurlencode($email),
-            $secretBase32,
-            rawurlencode('LeaveFlow'),
-        );
     }
 
     /**
@@ -99,13 +80,12 @@ final class TwoFactorController extends AbstractController
      * response — users must download / write down the codes here.
      */
     #[Route('/confirm', name: 'confirm', methods: ['POST'])]
-    public function confirm(Request $request): Response
+    public function confirm(Request $request, #[CurrentUser] User $user): Response
     {
         if (!$this->isCsrfTokenValid('profile_2fa_confirm', (string) $request->request->get('_token'))) {
             throw $this->createAccessDeniedException();
         }
 
-        $user = $this->requireUser();
         $session = $request->getSession();
         /** @var string|null $candidate */
         $candidate = $session->get('2fa_setup_secret');
@@ -147,84 +127,5 @@ final class TwoFactorController extends AbstractController
         return $this->render('profile/2fa/codes_shown.html.twig', [
             'codes' => $codes,
         ]);
-    }
-
-    /**
-     * Regenerates backup codes. Requires the user to already have 2FA
-     * enabled and to confirm with a current TOTP code so a hijacked
-     * session can't simply rotate the recovery path away from them.
-     */
-    #[Route('/regenerate-codes', name: 'regenerate_codes', methods: ['POST'])]
-    public function regenerateCodes(Request $request): Response
-    {
-        if (!$this->isCsrfTokenValid('profile_2fa_regenerate', (string) $request->request->get('_token'))) {
-            throw $this->createAccessDeniedException();
-        }
-
-        $user = $this->requireUser();
-        if (!$user->isTotpAuthenticationEnabled()) {
-            return $this->redirectToRoute('app_profile');
-        }
-
-        $code = trim((string) $request->request->get('code'));
-        $bundle = $this->enrollment->regenerateBackupCodes($user, $code);
-        if (null === $bundle) {
-            $this->addFlash('error', $this->translator->trans('profile.2fa.flash.code_invalid'));
-
-            return $this->redirectToRoute('app_profile');
-        }
-
-        $request->getSession()->set(self::CODES_SESSION_KEY, $bundle->plaintextCodes);
-
-        return $this->redirectToRoute('app_profile_2fa_codes_shown');
-    }
-
-    #[Route('/disable', name: 'disable', methods: ['POST'])]
-    public function disable(Request $request): Response
-    {
-        if (!$this->isCsrfTokenValid('profile_2fa_disable', (string) $request->request->get('_token'))) {
-            throw $this->createAccessDeniedException();
-        }
-
-        $user = $this->requireUser();
-        if (!$user->isTotpAuthenticationEnabled()) {
-            return $this->redirectToRoute('app_profile');
-        }
-
-        $code = trim((string) $request->request->get('code'));
-        if (!$this->enrollment->disable($user, $code)) {
-            $this->addFlash('error', $this->translator->trans('profile.2fa.flash.code_invalid'));
-
-            return $this->redirectToRoute('app_profile');
-        }
-        $this->addFlash('success', $this->translator->trans('profile.2fa.flash.disabled'));
-
-        return $this->redirectToRoute('app_profile');
-    }
-
-    private function requireUser(): User
-    {
-        $user = $this->getUser();
-        if (!$user instanceof User) {
-            throw $this->createAccessDeniedException();
-        }
-
-        return $user;
-    }
-
-    private function renderQrCode(string $content): string
-    {
-        // endroid/qr-code v6 dropped the fluent Builder::create() in favor
-        // of named constructor args — every option is passed up front.
-        $builder = new Builder(
-            writer: new SvgWriter(),
-            data: $content,
-            encoding: new Encoding('UTF-8'),
-            errorCorrectionLevel: ErrorCorrectionLevel::Medium,
-            size: 220,
-            margin: 8,
-        );
-
-        return $builder->build()->getString();
     }
 }

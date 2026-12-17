@@ -14,10 +14,10 @@ declare(strict_types=1);
 namespace App\Presentation\Controller\Admin;
 
 use App\Application\Admin\LocationAdminService;
+use App\Application\Company\CurrentCompanyResolver;
 use App\Application\Input\InputValue;
-use App\Domain\Entity\Company;
 use App\Domain\Entity\Location;
-use App\Domain\Repository\CompanyRepository;
+use App\Domain\Enum\UserRole;
 use App\Domain\Repository\LocationRepository;
 use App\Presentation\Form\LocationType;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -28,12 +28,12 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 #[Route('/admin/locations', name: 'app_admin_location_')]
-#[IsGranted('ROLE_ADMIN')]
+#[IsGranted(UserRole::ROLE_ADMIN)]
 final class AdminLocationController extends AbstractController
 {
     public function __construct(
         private readonly LocationRepository $locationRepository,
-        private readonly CompanyRepository $companyRepository,
+        private readonly CurrentCompanyResolver $companies,
         private readonly LocationAdminService $locations,
         private readonly TranslatorInterface $translator,
     ) {
@@ -50,10 +50,7 @@ final class AdminLocationController extends AbstractController
     #[Route('/new', name: 'new', methods: ['GET', 'POST'])]
     public function new(Request $request): Response
     {
-        $company = $this->companyRepository->findOneBy([]);
-        if (!$company instanceof Company) {
-            throw new \LogicException('No company configured.');
-        }
+        $company = $this->companies->require();
 
         $form = $this->createForm(LocationType::class);
         $form->handleRequest($request);

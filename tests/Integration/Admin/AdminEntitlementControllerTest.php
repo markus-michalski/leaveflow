@@ -1026,6 +1026,11 @@ final class AdminEntitlementControllerTest extends WebTestCase
         self::assertStringContainsString('80,00', $body);
         self::assertStringContainsString('160,00', $body);
         self::assertStringNotContainsString(';2025;', $body);
+        self::assertSame(
+            "\xEF\xBB\xBFMitarbeiter:in;Mitarbeiternummer;Jahr;Art;\"Gewährt (h)\";\"Verbraucht (h)\";\"Verfügbar (h)\";\"Ablauffrist (ISO)\"\n"
+            ."\"Max Mustermann\";EMP-0001;2026;Urlaub;240,00;80,00;160,00;\n",
+            $body,
+        );
     }
 
     #[Test]

@@ -13,10 +13,10 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Company\CurrentCompanyResolver;
 use App\Application\Holiday\HolidayService;
-use App\Domain\Entity\Company;
 use App\Domain\Enum\FederalState;
-use App\Domain\Repository\CompanyRepository;
+use App\Domain\Enum\UserRole;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -25,12 +25,12 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 #[Route('/admin/holidays', name: 'app_admin_holiday_')]
-#[IsGranted('ROLE_ADMIN')]
+#[IsGranted(UserRole::ROLE_ADMIN)]
 final class AdminHolidayController extends AbstractController
 {
     public function __construct(
         private readonly HolidayService $holidayService,
-        private readonly CompanyRepository $companyRepository,
+        private readonly CurrentCompanyResolver $companies,
         private readonly ClockInterface $clock,
     ) {
     }
@@ -38,7 +38,7 @@ final class AdminHolidayController extends AbstractController
     #[Route('', name: 'index', methods: ['GET'])]
     public function index(Request $request): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
 
         $currentYear = (int) $this->clock->now()->format('Y');
         $year = $this->resolveYear($request, $currentYear);
@@ -82,15 +82,5 @@ final class AdminHolidayController extends AbstractController
     private function yearRange(int $current): array
     {
         return range($current - 2, $current + 3);
-    }
-
-    private function requireCompany(): Company
-    {
-        $company = $this->companyRepository->findOneBy([]);
-        if (!$company instanceof Company) {
-            throw new \LogicException('No company configured.');
-        }
-
-        return $company;
     }
 }

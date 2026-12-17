@@ -19,6 +19,7 @@ use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\User;
 use App\Domain\Enum\LeaveRequestStatus;
+use App\Domain\Enum\UserRole;
 use App\Domain\Repository\EmployeeRepository;
 use App\Domain\Repository\LeaveRequestRepository;
 use App\Presentation\Form\LeaveRequestTypeChangeFormType;
@@ -39,7 +40,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * via the Symfony Workflow state machine.
  */
 #[Route('/admin/leave-requests', name: 'app_admin_leave_request_')]
-#[IsGranted('ROLE_ADMIN')]
+#[IsGranted(UserRole::ROLE_ADMIN)]
 final class AdminLeaveRequestController extends AbstractController
 {
     public function __construct(

@@ -393,6 +393,26 @@ final class AdminEmployeeControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function exportCsvWritesExactRowsAndNeutralisesFormulaCells(): void
+    {
+        $company = $this->em->getRepository(Company::class)->findOneBy([]);
+        \assert($company instanceof Company);
+
+        $employee = new Employee($company, '=HYPERLINK("x")', 'EMP-F01', $this->hq, WorkSchedule::standardFullTime(), new \DateTimeImmutable('2024-02-01'));
+        $employee->markLeft(new \DateTimeImmutable('2024-06-30'));
+        $this->em->persist($employee);
+        $this->em->flush();
+
+        $this->loginAs('admin@leaveflow.test');
+        $csrfToken = $this->fetchExportCsrfToken();
+        $this->client->request('POST', '/admin/employees/export', ['filter' => 'inactive', '_token' => $csrfToken]);
+
+        $lines = explode("\n", (string) $this->client->getResponse()->getContent());
+        self::assertSame("\xEF\xBB\xBFName,Personalnummer,Standort,Status,Wochenstunden,Eintritt,Austritt,Login", $lines[0]);
+        self::assertContains('"\'=HYPERLINK(""x"")",EMP-F01,'.$this->hq->getName().',Inaktiv,40,2024-02-01,2024-06-30,', $lines);
+    }
+
+    #[Test]
     public function exportCsvActiveFiltersOutInactiveEmployees(): void
     {
         $company = $this->em->getRepository(Company::class)->findOneBy([]);

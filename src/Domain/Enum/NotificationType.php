@@ -76,17 +76,17 @@ enum NotificationType: string
             // admins act as fallback when no lead exists. ROLE_MANAGER
             // covers both because admins implicitly inherit it via the
             // role hierarchy (security.yaml).
-            self::IllnessSixWeekAlert => 'ROLE_MANAGER',
+            self::IllnessSixWeekAlert => UserRole::ROLE_MANAGER,
 
             // Admin-only signal — escalation backstop fan-out.
-            self::EscalationTriggered => 'ROLE_ADMIN',
+            self::EscalationTriggered => UserRole::ROLE_ADMIN,
 
             // Anyone-with-Employee signals — about the user's own request
             // or own entitlement.
             self::ApprovalDecided,
             self::CancelDecided,
             self::EntitlementExpiringSoon,
-            self::AdminTypeChange => 'ROLE_EMPLOYEE',
+            self::AdminTypeChange => UserRole::ROLE_EMPLOYEE,
         };
     }
 

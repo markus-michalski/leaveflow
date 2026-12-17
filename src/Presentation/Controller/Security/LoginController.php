@@ -15,6 +15,7 @@ namespace App\Presentation\Controller\Security;
 
 use App\Application\Dashboard\PersonalDashboardService;
 use App\Domain\Entity\User;
+use App\Domain\Enum\UserRole;
 use App\Domain\Repository\CompanyRepository;
 use App\Domain\Repository\EmployeeRepository;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -67,7 +68,7 @@ final class LoginController extends AbstractController
         // /-page is mostly empty for them, while the briefing surfaces
         // exactly the items that need their attention (carryover risk
         // and overdue requests). Non-admins keep the personal dashboard.
-        if ($this->isGranted('ROLE_ADMIN')) {
+        if ($this->isGranted(UserRole::ROLE_ADMIN)) {
             return $this->redirectToRoute('app_admin_statistics_index');
         }
 
@@ -85,7 +86,7 @@ final class LoginController extends AbstractController
             ]);
         }
 
-        if ($this->isGranted('ROLE_MANAGER')) {
+        if ($this->isGranted(UserRole::ROLE_MANAGER)) {
             return $this->render('dashboard/index.html.twig', [
                 'employeeDashboard' => null,
                 'managerDashboard' => $this->dashboardService->buildForManager($employee),

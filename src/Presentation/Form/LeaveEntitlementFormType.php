@@ -16,6 +16,7 @@ namespace App\Presentation\Form;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
 use App\Domain\Enum\LeaveEntitlementType;
+use App\Domain\Policy\CarryoverExpiryPolicy;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Form\AbstractType;
@@ -131,8 +132,7 @@ final class LeaveEntitlementFormType extends AbstractType
                         return;
                     }
                     // BUrlG §7 Abs. 3 floor: admin may extend, not shorten.
-                    $burlgFloor = new \DateTimeImmutable(\sprintf('%d-03-31', $year));
-                    if ($expiresAt < $burlgFloor) {
+                    if ($expiresAt < CarryoverExpiryPolicy::earliestExpiry($year)) {
                         $form->get('expiresAt')->addError(new FormError(
                             $this->translator->trans('admin.entitlements.error.expires_before_burlg_floor', [
                                 '%year%' => (string) $year,

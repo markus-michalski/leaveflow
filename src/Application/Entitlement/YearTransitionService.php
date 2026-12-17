@@ -16,6 +16,7 @@ namespace App\Application\Entitlement;
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveEntitlement;
 use App\Domain\Enum\LeaveEntitlementType;
+use App\Domain\Policy\CarryoverExpiryPolicy;
 use App\Domain\Repository\LeaveEntitlementRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -46,7 +47,7 @@ final readonly class YearTransitionService implements YearTransitionServiceInter
     public function transition(int $sourceYear, bool $dryRun = false): array
     {
         $targetYear = $sourceYear + 1;
-        $expiresAt = new \DateTimeImmutable(\sprintf('%04d-03-31', $targetYear));
+        $expiresAt = CarryoverExpiryPolicy::earliestExpiry($targetYear);
 
         /** @var list<LeaveEntitlement> $regularEntitlements */
         $regularEntitlements = $this->repository->findBy([
