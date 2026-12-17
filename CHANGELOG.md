@@ -20,10 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- LDAP login now rejects an empty password
+- Nothing yet
 
 ### Security
 - Nothing yet
+
+## [1.1.1] - 2026-12-17
+
+### Fixed
+- LDAP login now rejects an empty password
 
 ## [1.1.0] - 2026-12-11
 
@@ -303,7 +308,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Base Symfony 7.4 skeleton with Twig, Tailwind CSS, and Stimulus/Turbo
 ---
 
-[Unreleased]: https://github.com/markus-michalski/leaveflow/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/markus-michalski/leaveflow/compare/v1.1.1...HEAD
 [0.18.0]: https://github.com/markus-michalski/leaveflow/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/markus-michalski/leaveflow/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/markus-michalski/leaveflow/compare/v0.16.0...v0.17.0
@@ -331,3 +336,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [1.0.2]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.0.2
 [1.0.3]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.0.3
 [1.1.0]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.1.0
+[1.1.1]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.1.1
