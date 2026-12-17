@@ -20,7 +20,7 @@ use App\Domain\Enum\UserRole;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Clock\MockClock;
@@ -33,17 +33,17 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 #[CoversClass(TwoFactorEnforcementSubscriber::class)]
 final class TwoFactorEnforcementSubscriberTest extends TestCase
 {
-    private Security&MockObject $security;
-    private UrlGeneratorInterface&MockObject $urlGenerator;
-    private HttpKernelInterface&MockObject $kernel;
+    private Security&Stub $security;
+    private UrlGeneratorInterface&Stub $urlGenerator;
+    private HttpKernelInterface&Stub $kernel;
     private Company $company;
     private User $user;
 
     protected function setUp(): void
     {
-        $this->security = $this->createMock(Security::class);
-        $this->urlGenerator = $this->createMock(UrlGeneratorInterface::class);
-        $this->kernel = $this->createMock(HttpKernelInterface::class);
+        $this->security = $this->createStub(Security::class);
+        $this->urlGenerator = $this->createStub(UrlGeneratorInterface::class);
+        $this->kernel = $this->createStub(HttpKernelInterface::class);
 
         $this->company = new Company('Acme');
         $this->user = new User($this->company, 'alice@example.test', UserRole::Employee);
@@ -105,12 +105,15 @@ final class TwoFactorEnforcementSubscriberTest extends TestCase
     #[Test]
     public function redirectsToSetupWhenEnforcedAndUserHasNoTotp(): void
     {
+        $urlGenerator = $this->createMock(UrlGeneratorInterface::class);
+        $this->urlGenerator = $urlGenerator;
+
         $this->company->enableTwoFactorRequirement(
             new \DateTimeImmutable('2026-06-11'),
             new \DateTimeImmutable('2026-05-12'),
         );
         $this->security->method('getUser')->willReturn($this->user);
-        $this->urlGenerator->expects(self::once())
+        $urlGenerator->expects(self::once())
             ->method('generate')
             ->with('app_profile_2fa_setup')
             ->willReturn('/profile/2fa/setup');

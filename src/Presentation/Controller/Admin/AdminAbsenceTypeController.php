@@ -14,11 +14,12 @@ declare(strict_types=1);
 namespace App\Presentation\Controller\Admin;
 
 use App\Application\Admin\AbsenceTypeAdminService;
+use App\Application\Company\CurrentCompanyResolver;
 use App\Application\Input\InputValue;
 use App\Domain\Entity\AbsenceType;
-use App\Domain\Entity\Company;
+use App\Domain\Enum\LeaveEntitlementType;
+use App\Domain\Enum\UserRole;
 use App\Domain\Repository\AbsenceTypeRepository;
-use App\Domain\Repository\CompanyRepository;
 use App\Presentation\Form\AbsenceTypeFormType;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -30,12 +31,12 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 #[Route('/admin/absence-types', name: 'app_admin_absence_type_')]
-#[IsGranted('ROLE_ADMIN')]
+#[IsGranted(UserRole::ROLE_ADMIN)]
 final class AdminAbsenceTypeController extends AbstractController
 {
     public function __construct(
         private readonly AbsenceTypeRepository $repository,
-        private readonly CompanyRepository $companyRepository,
+        private readonly CurrentCompanyResolver $companies,
         private readonly AbsenceTypeAdminService $absenceTypes,
         private readonly TranslatorInterface $translator,
     ) {
@@ -44,7 +45,7 @@ final class AdminAbsenceTypeController extends AbstractController
     #[Route('', name: 'index', methods: ['GET'])]
     public function index(): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
 
         return $this->render('admin/absence_types/index.html.twig', [
             'entries' => $this->repository->findAllByCompany($company),
@@ -54,7 +55,7 @@ final class AdminAbsenceTypeController extends AbstractController
     #[Route('/new', name: 'new', methods: ['GET', 'POST'])]
     public function new(Request $request): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
         $form = $this->createForm(AbsenceTypeFormType::class);
         // Sensible defaults so the color picker isn't empty on first render.
         $form->get('color')->setData('#3B82F6');
@@ -64,7 +65,7 @@ final class AdminAbsenceTypeController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             try {
                 $deducts = (bool) $form->get('deductsFromLeave')->getData();
-                /** @var \App\Domain\Enum\LeaveEntitlementType|null $bucket */
+                /** @var LeaveEntitlementType|null $bucket */
                 $bucket = $form->get('requiredBucket')->getData();
                 $entry = new AbsenceType(
                     $company,
@@ -79,18 +80,9 @@ final class AdminAbsenceTypeController extends AbstractController
                     illnessTracking: (bool) $form->get('illnessTracking')->getData(),
                 );
                 $this->absenceTypes->create($entry);
-            } catch (UniqueConstraintViolationException) {
-                $form->addError(new FormError(
-                    $this->translator->trans('admin.absence_types.flash.duplicate')
-                ));
-
-                return $this->render('admin/absence_types/form.html.twig', [
-                    'form' => $form,
-                    'is_new' => true,
-                ], new Response('', Response::HTTP_UNPROCESSABLE_ENTITY));
-            } catch (\InvalidArgumentException $e) {
+            } catch (UniqueConstraintViolationException|\InvalidArgumentException $e) {
                 // Domain validation (e.g. non-hex color) — surface as form error, not 500.
-                $form->addError(new FormError($e->getMessage()));
+                $form->addError(new FormError($this->formErrorMessage($e)));
 
                 return $this->render('admin/absence_types/form.html.twig', [
                     'form' => $form,
@@ -125,7 +117,7 @@ final class AdminAbsenceTypeController extends AbstractController
 
         if ($form->isSubmitted() && $form->isValid()) {
             try {
-                /** @var \App\Domain\Enum\LeaveEntitlementType|null $bucket */
+                /** @var LeaveEntitlementType|null $bucket */
                 $bucket = $form->get('requiredBucket')->getData();
                 $entry->update(
                     InputValue::string($form->get('name')->getData()),
@@ -143,18 +135,8 @@ final class AdminAbsenceTypeController extends AbstractController
                 }
 
                 $this->absenceTypes->save($entry);
-            } catch (UniqueConstraintViolationException) {
-                $form->addError(new FormError(
-                    $this->translator->trans('admin.absence_types.flash.duplicate')
-                ));
-
-                return $this->render('admin/absence_types/form.html.twig', [
-                    'form' => $form,
-                    'is_new' => false,
-                    'entry' => $entry,
-                ], new Response('', Response::HTTP_UNPROCESSABLE_ENTITY));
-            } catch (\InvalidArgumentException $e) {
-                $form->addError(new FormError($e->getMessage()));
+            } catch (UniqueConstraintViolationException|\InvalidArgumentException $e) {
+                $form->addError(new FormError($this->formErrorMessage($e)));
 
                 return $this->render('admin/absence_types/form.html.twig', [
                     'form' => $form,
@@ -175,50 +157,10 @@ final class AdminAbsenceTypeController extends AbstractController
         ]);
     }
 
-    #[Route('/{id}/toggle', name: 'toggle', methods: ['POST'], requirements: ['id' => '\d+'])]
-    public function toggleActive(Request $request, AbsenceType $entry): Response
+    private function formErrorMessage(\Exception $e): string
     {
-        $token = (string) $request->request->get('_token');
-        if (!$this->isCsrfTokenValid('toggle-absence-type-'.$entry->getId(), $token)) {
-            throw $this->createAccessDeniedException('Invalid CSRF token.');
-        }
-
-        if ($entry->isActive()) {
-            $entry->deactivate();
-            $flashKey = 'admin.absence_types.flash.deactivated';
-        } else {
-            $entry->activate();
-            $flashKey = 'admin.absence_types.flash.activated';
-        }
-
-        $this->absenceTypes->save($entry);
-        $this->addFlash('success', $this->translator->trans($flashKey));
-
-        return $this->redirectToRoute('app_admin_absence_type_index');
-    }
-
-    #[Route('/{id}/delete', name: 'delete', methods: ['POST'], requirements: ['id' => '\d+'])]
-    public function delete(Request $request, AbsenceType $entry): Response
-    {
-        $token = (string) $request->request->get('_token');
-        if (!$this->isCsrfTokenValid('delete-absence-type-'.$entry->getId(), $token)) {
-            throw $this->createAccessDeniedException('Invalid CSRF token.');
-        }
-
-        $this->absenceTypes->delete($entry);
-
-        $this->addFlash('success', $this->translator->trans('admin.absence_types.flash.deleted'));
-
-        return $this->redirectToRoute('app_admin_absence_type_index');
-    }
-
-    private function requireCompany(): Company
-    {
-        $company = $this->companyRepository->findOneBy([]);
-        if (!$company instanceof Company) {
-            throw new \LogicException('No company configured.');
-        }
-
-        return $company;
+        return $e instanceof UniqueConstraintViolationException
+            ? $this->translator->trans('admin.absence_types.flash.duplicate')
+            : $e->getMessage();
     }
 }

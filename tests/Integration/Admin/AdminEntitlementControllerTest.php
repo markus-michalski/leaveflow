@@ -104,6 +104,29 @@ final class AdminEntitlementControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function submittingTheUnchangedExpiryWritesNothingAndSaysSo(): void
+    {
+        $entitlement = $this->createEntitlement(2024, LeaveEntitlementType::Carryover, 40.0, new \DateTimeImmutable('2025-03-31'));
+        $this->em->flush();
+        $id = $entitlement->getId();
+        $historyBefore = $this->em->getRepository(LeaveEntitlementAuditEntry::class)->count([]);
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/entitlements/'.$id.'/expires');
+        $form = $crawler->filter('form[data-testid="admin-entitlement-expiry-form"]')->form();
+        $this->client->submit($form, [
+            $form->getName().'[expiresAt]' => '31.03.2025',
+            $form->getName().'[reason]' => 'Keine Änderung nötig, nur geprüft',
+        ]);
+
+        self::assertResponseRedirects('/admin/entitlements');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('[role="alert"]', 'nichts geändert');
+        $this->em->clear();
+        self::assertSame($historyBefore, $this->em->getRepository(LeaveEntitlementAuditEntry::class)->count([]));
+    }
+
+    #[Test]
     public function adminClearsExpiresAt(): void
     {
         $entitlement = $this->createEntitlement(
@@ -470,6 +493,37 @@ final class AdminEntitlementControllerTest extends WebTestCase
         self::assertSelectorNotExists(
             \sprintf('[data-testid="entitlement-row-%d"] a[href*="/expires"]', $regular->getId())
         );
+    }
+
+    #[Test]
+    public function proRataHintFragmentExplainsAMidYearJoin(): void
+    {
+        $this->employee->updateJoinedAt(new \DateTimeImmutable('2026-07-01'));
+        $this->em->flush();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/entitlements/pro-rata-hint', [
+            'employee' => (string) $this->employee->getId(),
+            'year' => '2026',
+            'type' => 'regular',
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('turbo-frame#pro-rata-hint', '01.07.2026');
+    }
+
+    #[Test]
+    public function proRataHintFragmentIsEmptyForAFullYearEmployee(): void
+    {
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/entitlements/pro-rata-hint', [
+            'employee' => (string) $this->employee->getId(),
+            'year' => '2026',
+            'type' => 'regular',
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('turbo-frame#pro-rata-hint div');
     }
 
     #[Test]
@@ -1026,6 +1080,28 @@ final class AdminEntitlementControllerTest extends WebTestCase
         self::assertStringContainsString('80,00', $body);
         self::assertStringContainsString('160,00', $body);
         self::assertStringNotContainsString(';2025;', $body);
+        self::assertSame(
+            "\xEF\xBB\xBFMitarbeiter:in;Mitarbeiternummer;Jahr;Art;\"Gewährt (h)\";\"Verbraucht (h)\";\"Verfügbar (h)\";\"Ablauffrist (ISO)\"\n"
+            ."\"Max Mustermann\";EMP-0001;2026;Urlaub;240,00;80,00;160,00;\n",
+            $body,
+        );
+    }
+
+    #[Test]
+    public function csvExportNeutralisesFormulaCellsInNameAndNumber(): void
+    {
+        $this->employee->rename('=HYPERLINK("http://example.test","x")');
+        $this->createEntitlement(2026, LeaveEntitlementType::Regular, 240.0, null);
+        $this->em->flush();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/entitlements/export.csv?year=2026');
+
+        self::assertResponseIsSuccessful();
+        $body = (string) $this->client->getResponse()->getContent();
+        self::assertStringContainsString("\"'=HYPERLINK(\"\"http://example.test\"\",\"\"x\"\")\";EMP-0001;2026;", $body);
+        self::assertStringNotContainsString("\n\"=HYPERLINK", $body);
+        self::assertStringContainsString(';240,00;0,00;240,00;', $body);
     }
 
     #[Test]

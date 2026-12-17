@@ -12,6 +12,7 @@ declare(strict_types=1);
  */
 
 use App\Domain\Entity\LeaveRequest;
+use App\Domain\Enum\LeaveRequestTransition;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
 return static function (ContainerConfigurator $container): void {
@@ -37,13 +38,13 @@ return static function (ContainerConfigurator $container): void {
                     'cancel_requested',
                 ],
                 'transitions' => [
-                    'approve' => ['from' => 'pending', 'to' => 'approved'],
-                    'reject' => ['from' => 'pending', 'to' => 'rejected'],
-                    'cancel_pending' => ['from' => 'pending', 'to' => 'cancelled'],
-                    'cancel_recorded' => ['from' => 'recorded', 'to' => 'cancelled'],
-                    'request_cancel' => ['from' => 'approved', 'to' => 'cancel_requested'],
-                    'confirm_cancel' => ['from' => 'cancel_requested', 'to' => 'cancelled'],
-                    'deny_cancel' => ['from' => 'cancel_requested', 'to' => 'approved'],
+                    LeaveRequestTransition::Approve->value => ['from' => 'pending', 'to' => 'approved'],
+                    LeaveRequestTransition::Reject->value => ['from' => 'pending', 'to' => 'rejected'],
+                    LeaveRequestTransition::CancelPending->value => ['from' => 'pending', 'to' => 'cancelled'],
+                    LeaveRequestTransition::CancelRecorded->value => ['from' => 'recorded', 'to' => 'cancelled'],
+                    LeaveRequestTransition::RequestCancel->value => ['from' => 'approved', 'to' => 'cancel_requested'],
+                    LeaveRequestTransition::ConfirmCancel->value => ['from' => 'cancel_requested', 'to' => 'cancelled'],
+                    LeaveRequestTransition::DenyCancel->value => ['from' => 'cancel_requested', 'to' => 'approved'],
                 ],
             ],
         ],

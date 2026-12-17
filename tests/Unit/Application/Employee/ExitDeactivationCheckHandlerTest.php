@@ -27,16 +27,16 @@ use App\Domain\ValueObject\WorkSchedule;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(ExitDeactivationCheckHandler::class)]
 final class ExitDeactivationCheckHandlerTest extends TestCase
 {
-    private EmployeeRepository&MockObject $employeeRepository;
-    private EntityManagerInterface&MockObject $entityManager;
-    private ScheduledJobConfigManagerInterface&MockObject $jobConfig;
+    private EmployeeRepository&Stub $employeeRepository;
+    private EntityManagerInterface&Stub $entityManager;
+    private ScheduledJobConfigManagerInterface&Stub $jobConfig;
     private MockClock $clock;
 
     private Company $company;
@@ -44,9 +44,9 @@ final class ExitDeactivationCheckHandlerTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->employeeRepository = $this->createMock(EmployeeRepository::class);
-        $this->entityManager = $this->createMock(EntityManagerInterface::class);
-        $this->jobConfig = $this->createMock(ScheduledJobConfigManagerInterface::class);
+        $this->employeeRepository = $this->createStub(EmployeeRepository::class);
+        $this->entityManager = $this->createStub(EntityManagerInterface::class);
+        $this->jobConfig = $this->createStub(ScheduledJobConfigManagerInterface::class);
         $this->clock = new MockClock('2026-05-15 07:00:00', 'UTC');
 
         $this->company = new Company('Acme GmbH');
@@ -87,16 +87,23 @@ final class ExitDeactivationCheckHandlerTest extends TestCase
     #[Test]
     public function itSkipsAllWhenJobIsDisabled(): void
     {
-        $this->jobConfig->expects($this->once())
+        $employeeRepository = $this->createMock(EmployeeRepository::class);
+        $this->employeeRepository = $employeeRepository;
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->entityManager = $entityManager;
+        $jobConfig = $this->createMock(ScheduledJobConfigManagerInterface::class);
+        $this->jobConfig = $jobConfig;
+
+        $jobConfig->expects($this->once())
             ->method('isEnabled')
             ->with(ExitDeactivationCheckHandler::JOB_NAME)
             ->willReturn(false);
-        $this->jobConfig->expects($this->once())
+        $jobConfig->expects($this->once())
             ->method('markRun')
             ->with(ExitDeactivationCheckHandler::JOB_NAME, ScheduledJobRunStatus::Skipped);
 
-        $this->employeeRepository->expects($this->never())->method('findExitedWithActiveUser');
-        $this->entityManager->expects($this->never())->method('flush');
+        $employeeRepository->expects($this->never())->method('findExitedWithActiveUser');
+        $entityManager->expects($this->never())->method('flush');
 
         ($this->createHandler())(new ExitDeactivationCheckMessage());
     }
@@ -104,6 +111,13 @@ final class ExitDeactivationCheckHandlerTest extends TestCase
     #[Test]
     public function itDeactivatesUsersForEmployeesWhoseExitDateHasPassed(): void
     {
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->entityManager = $entityManager;
+        $jobConfig = $this->createMock(ScheduledJobConfigManagerInterface::class);
+        $this->jobConfig = $jobConfig;
+        $employeeRepository = $this->createMock(EmployeeRepository::class);
+        $this->employeeRepository = $employeeRepository;
+
         $this->jobConfig->method('isEnabled')->willReturn(true);
 
         $joinedAt = new \DateTimeImmutable('2023-01-01');
@@ -115,15 +129,15 @@ final class ExitDeactivationCheckHandlerTest extends TestCase
         $this->assertTrue($user->isActive());
 
         $today = $this->clock->now()->setTime(0, 0);
-        $this->employeeRepository
+        $employeeRepository
             ->expects($this->once())
             ->method('findExitedWithActiveUser')
             ->with($today)
             ->willReturn([$employee]);
 
-        $this->entityManager->expects($this->once())->method('flush');
+        $entityManager->expects($this->once())->method('flush');
 
-        $this->jobConfig->expects($this->once())
+        $jobConfig->expects($this->once())
             ->method('markRun')
             ->with(ExitDeactivationCheckHandler::JOB_NAME, ScheduledJobRunStatus::Success);
 
@@ -135,6 +149,11 @@ final class ExitDeactivationCheckHandlerTest extends TestCase
     #[Test]
     public function itDeactivatesMultipleUsersInASingleSweep(): void
     {
+        $employeeRepository = $this->createMock(EmployeeRepository::class);
+        $this->employeeRepository = $employeeRepository;
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->entityManager = $entityManager;
+
         $this->jobConfig->method('isEnabled')->willReturn(true);
 
         $joinedAt = new \DateTimeImmutable('2023-01-01');
@@ -144,9 +163,9 @@ final class ExitDeactivationCheckHandlerTest extends TestCase
         $emp2 = $this->createEmployeeWithUser('carol@example.com', 'Carol Jones', 'E003', $joinedAt, $leftAt);
 
         $today = $this->clock->now()->setTime(0, 0);
-        $this->employeeRepository->expects($this->once())->method('findExitedWithActiveUser')->with($today)->willReturn([$emp1, $emp2]);
+        $employeeRepository->expects($this->once())->method('findExitedWithActiveUser')->with($today)->willReturn([$emp1, $emp2]);
 
-        $this->entityManager->expects($this->once())->method('flush');
+        $entityManager->expects($this->once())->method('flush');
 
         ($this->createHandler())(new ExitDeactivationCheckMessage());
 
@@ -157,13 +176,18 @@ final class ExitDeactivationCheckHandlerTest extends TestCase
     #[Test]
     public function itFlushesNothingAndMarksSuccessWhenNoEmployeesAreDue(): void
     {
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->entityManager = $entityManager;
+        $jobConfig = $this->createMock(ScheduledJobConfigManagerInterface::class);
+        $this->jobConfig = $jobConfig;
+
         $this->jobConfig->method('isEnabled')->willReturn(true);
 
         $this->employeeRepository->method('findExitedWithActiveUser')->willReturn([]);
 
-        $this->entityManager->expects($this->never())->method('flush');
+        $entityManager->expects($this->never())->method('flush');
 
-        $this->jobConfig->expects($this->once())
+        $jobConfig->expects($this->once())
             ->method('markRun')
             ->with(ExitDeactivationCheckHandler::JOB_NAME, ScheduledJobRunStatus::Success);
 
@@ -173,12 +197,15 @@ final class ExitDeactivationCheckHandlerTest extends TestCase
     #[Test]
     public function itMarksFailureAndRethrowsOnUnexpectedException(): void
     {
+        $jobConfig = $this->createMock(ScheduledJobConfigManagerInterface::class);
+        $this->jobConfig = $jobConfig;
+
         $this->jobConfig->method('isEnabled')->willReturn(true);
 
         $boom = new \RuntimeException('DB gone');
         $this->employeeRepository->method('findExitedWithActiveUser')->willThrowException($boom);
 
-        $this->jobConfig->expects($this->once())
+        $jobConfig->expects($this->once())
             ->method('markRun')
             ->with(ExitDeactivationCheckHandler::JOB_NAME, ScheduledJobRunStatus::Failure, 'DB gone');
 

@@ -334,6 +334,56 @@ final class AdminUserControllerTest extends WebTestCase
         self::assertTrue($this->reloadUser($id)->isActive());
     }
 
+    #[Test]
+    public function sendResetQueuesAnInvitationMailForTheUser(): void
+    {
+        $user = $this->makeUser('gina@acme.test', UserRole::Employee);
+        $this->em->flush();
+        $id = $user->getId();
+        self::assertNotNull($id);
+
+        $this->loginAsAdmin();
+        $this->postUserAction($id, 'send-reset');
+
+        self::assertResponseRedirects('/admin/users');
+        self::assertEmailCount(1);
+        $mail = self::getMailerMessage();
+        self::assertNotNull($mail);
+        self::assertEmailAddressContains($mail, 'to', 'gina@acme.test');
+    }
+
+    #[Test]
+    public function sendResetRejectsAnInvalidCsrfToken(): void
+    {
+        $user = $this->makeUser('hank@acme.test', UserRole::Employee);
+        $this->em->flush();
+        $id = $user->getId();
+        self::assertNotNull($id);
+
+        $this->loginAsAdmin();
+        $this->client->request('POST', '/admin/users/'.$id.'/send-reset', ['_token' => 'wrong']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        self::assertEmailCount(0);
+    }
+
+    #[Test]
+    public function reset2faRejectsAnInvalidCsrfToken(): void
+    {
+        $user = $this->makeUser('ida@acme.test', UserRole::Employee);
+        $user->enableTotp('JBSWY3DPEHPK3PXP', [hash('sha256', 'backup-1')]);
+        $this->em->flush();
+        $id = $user->getId();
+        self::assertNotNull($id);
+
+        $this->loginAsAdmin();
+        $this->client->request('POST', '/admin/users/'.$id.'/2fa-reset', ['_token' => 'wrong']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->em->clear();
+        self::assertTrue($this->reloadUser($id)->isTotpEnabled());
+    }
+
     /**
      * Posts the per-row form of the user list, with the session-backed CSRF
      * token rendered there.

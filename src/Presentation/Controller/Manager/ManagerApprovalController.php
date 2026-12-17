@@ -18,19 +18,16 @@ use App\Application\Approval\ApprovalDecisionService;
 use App\Application\Approval\InvalidTransitionException;
 use App\Application\Approval\LeaveRequestApprovalAttribute;
 use App\Application\Approval\RejectionReasonRequiredException;
-use App\Application\Entitlement\EntitlementReleaseException;
+use App\Application\Company\CurrentCompanyResolver;
 use App\Application\Entitlement\InsufficientEntitlementBalanceException;
 use App\Application\Input\InputValue;
-use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveRequest;
-use App\Domain\Entity\User;
 use App\Domain\Enum\UserRole;
-use App\Domain\Repository\CompanyRepository;
 use App\Domain\Repository\LeaveRequestAuditEntryRepository;
 use App\Domain\Repository\LeaveRequestRepository;
 use App\Presentation\Form\RejectLeaveRequestFormType;
-use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\Form\FormError;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -40,8 +37,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 /**
  * Manager-facing approval surface for LeaveRequests.
  *
- * List + detail + the four state-machine actions (approve/reject/confirm-
- * cancel/deny-cancel). Access is gated by the approval voter — the
+ * List + detail + approve/reject; the cancellation decisions live in
+ * ManagerCancellationController. Access is gated by the approval voter — the
  * controller hands the subject to the Voter instead of re-implementing
  * dept-lead/deputy checks.
  *
@@ -50,16 +47,17 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * dept.deputy, excluding self-approval).
  */
 #[Route('/manager/approvals', name: 'app_manager_approval_')]
-#[IsGranted('ROLE_MANAGER')]
-final class ManagerApprovalController extends AbstractController
+#[IsGranted(UserRole::ROLE_MANAGER)]
+final class ManagerApprovalController extends AbstractApprovalDecisionController
 {
     public function __construct(
+        LeaveRequestAuditEntryRepository $auditRepository,
+        TranslatorInterface $translator,
         private readonly LeaveRequestRepository $leaveRequestRepository,
-        private readonly LeaveRequestAuditEntryRepository $auditRepository,
-        private readonly CompanyRepository $companyRepository,
+        private readonly CurrentCompanyResolver $companies,
         private readonly ApprovalDecisionService $decisions,
-        private readonly TranslatorInterface $translator,
     ) {
+        parent::__construct($auditRepository, $translator);
     }
 
     #[Route('', name: 'index', methods: ['GET'])]
@@ -73,7 +71,7 @@ final class ManagerApprovalController extends AbstractController
         $filter = 'all' === $request->query->get('filter') ? 'all' : 'open';
 
         if (UserRole::Admin === $user->getRole()) {
-            $company = $this->requireCompany();
+            $company = $this->companies->require();
             $requests = 'all' === $filter
                 ? $this->leaveRequestRepository->findAllInCompany($company)
                 : $this->leaveRequestRepository->findActionableInCompany($company);
@@ -104,12 +102,7 @@ final class ManagerApprovalController extends AbstractController
         // status, so loosening the GET doesn't expose extra buttons.
         $this->denyAccessUnlessGranted(LeaveRequestApprovalAttribute::View->value, $leaveRequest);
 
-        return $this->render('manager/approvals/show.html.twig', [
-            'leaveRequest' => $leaveRequest,
-            'auditEntries' => $this->auditRepository->findByLeaveRequest($leaveRequest),
-            'rejectForm' => $this->createForm(RejectLeaveRequestFormType::class),
-            'denyCancelForm' => $this->createForm(RejectLeaveRequestFormType::class),
-        ]);
+        return $this->renderDetail($leaveRequest);
     }
 
     #[Route('/{id}/approve', name: 'approve', methods: ['POST'], requirements: ['id' => '\d+'])]
@@ -147,12 +140,7 @@ final class ManagerApprovalController extends AbstractController
         $form->handleRequest($request);
 
         if (!$form->isSubmitted() || !$form->isValid()) {
-            return $this->render('manager/approvals/show.html.twig', [
-                'leaveRequest' => $leaveRequest,
-                'auditEntries' => $this->auditRepository->findByLeaveRequest($leaveRequest),
-                'rejectForm' => $form,
-                'denyCancelForm' => $this->createForm(RejectLeaveRequestFormType::class),
-            ], new Response('', Response::HTTP_UNPROCESSABLE_ENTITY));
+            return $this->renderDetail($leaveRequest, rejectForm: $form, status: Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         $reason = InputValue::string($form->get('reason')->getData());
@@ -163,16 +151,11 @@ final class ManagerApprovalController extends AbstractController
                 '%name%' => $leaveRequest->getEmployee()->getFullName(),
             ]));
         } catch (RejectionReasonRequiredException) {
-            $form->get('reason')->addError(new \Symfony\Component\Form\FormError(
+            $form->get('reason')->addError(new FormError(
                 $this->translator->trans('manager.approvals.reject.reason_required'),
             ));
 
-            return $this->render('manager/approvals/show.html.twig', [
-                'leaveRequest' => $leaveRequest,
-                'auditEntries' => $this->auditRepository->findByLeaveRequest($leaveRequest),
-                'rejectForm' => $form,
-                'denyCancelForm' => $this->createForm(RejectLeaveRequestFormType::class),
-            ], new Response('', Response::HTTP_UNPROCESSABLE_ENTITY));
+            return $this->renderDetail($leaveRequest, rejectForm: $form, status: Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (InvalidTransitionException) {
             $this->addFlash('error', $this->translator->trans('manager.approvals.flash.invalid_transition'));
         } catch (ApprovalConflictException) {
@@ -180,108 +163,5 @@ final class ManagerApprovalController extends AbstractController
         }
 
         return $this->redirectToRoute('app_manager_approval_index');
-    }
-
-    #[Route('/{id}/confirm-cancel', name: 'confirm_cancel', methods: ['POST'], requirements: ['id' => '\d+'])]
-    public function confirmCancel(Request $request, LeaveRequest $leaveRequest): Response
-    {
-        $this->denyAccessUnlessGranted(LeaveRequestApprovalAttribute::ConfirmCancel->value, $leaveRequest);
-
-        $token = (string) $request->request->get('_token');
-        if (!$this->isCsrfTokenValid('confirm-cancel-leave-request-'.$leaveRequest->getId(), $token)) {
-            throw $this->createAccessDeniedException('Invalid CSRF token.');
-        }
-
-        try {
-            $this->decisions->confirmCancel($leaveRequest, $this->currentEmployee());
-            $this->addFlash('success', $this->translator->trans('manager.approvals.flash.cancel_confirmed', [
-                '%name%' => $leaveRequest->getEmployee()->getFullName(),
-            ]));
-        } catch (InvalidTransitionException) {
-            $this->addFlash('error', $this->translator->trans('manager.approvals.flash.invalid_transition'));
-        } catch (EntitlementReleaseException) {
-            $this->addFlash('error', $this->translator->trans('manager.approvals.flash.release_failed'));
-        } catch (ApprovalConflictException) {
-            $this->addFlash('error', $this->translator->trans('manager.approvals.flash.conflict'));
-        }
-
-        return $this->redirectToRoute('app_manager_approval_index');
-    }
-
-    #[Route('/{id}/deny-cancel', name: 'deny_cancel', methods: ['POST'], requirements: ['id' => '\d+'])]
-    public function denyCancel(Request $request, LeaveRequest $leaveRequest): Response
-    {
-        $this->denyAccessUnlessGranted(LeaveRequestApprovalAttribute::DenyCancel->value, $leaveRequest);
-
-        $form = $this->createForm(RejectLeaveRequestFormType::class);
-        $form->handleRequest($request);
-
-        if (!$form->isSubmitted() || !$form->isValid()) {
-            return $this->render('manager/approvals/show.html.twig', [
-                'leaveRequest' => $leaveRequest,
-                'auditEntries' => $this->auditRepository->findByLeaveRequest($leaveRequest),
-                'rejectForm' => $this->createForm(RejectLeaveRequestFormType::class),
-                'denyCancelForm' => $form,
-            ], new Response('', Response::HTTP_UNPROCESSABLE_ENTITY));
-        }
-
-        $reason = InputValue::string($form->get('reason')->getData());
-
-        try {
-            $this->decisions->denyCancel($leaveRequest, $this->currentEmployee(), $reason);
-            $this->addFlash('success', $this->translator->trans('manager.approvals.flash.cancel_denied', [
-                '%name%' => $leaveRequest->getEmployee()->getFullName(),
-            ]));
-        } catch (RejectionReasonRequiredException) {
-            $form->get('reason')->addError(new \Symfony\Component\Form\FormError(
-                $this->translator->trans('manager.approvals.deny_cancel.reason_required'),
-            ));
-
-            return $this->render('manager/approvals/show.html.twig', [
-                'leaveRequest' => $leaveRequest,
-                'auditEntries' => $this->auditRepository->findByLeaveRequest($leaveRequest),
-                'rejectForm' => $this->createForm(RejectLeaveRequestFormType::class),
-                'denyCancelForm' => $form,
-            ], new Response('', Response::HTTP_UNPROCESSABLE_ENTITY));
-        } catch (InvalidTransitionException) {
-            $this->addFlash('error', $this->translator->trans('manager.approvals.flash.invalid_transition'));
-        } catch (ApprovalConflictException) {
-            $this->addFlash('error', $this->translator->trans('manager.approvals.flash.conflict'));
-        }
-
-        return $this->redirectToRoute('app_manager_approval_index');
-    }
-
-    private function currentUser(): User
-    {
-        $user = $this->getUser();
-        if (!$user instanceof User) {
-            throw $this->createAccessDeniedException();
-        }
-
-        return $user;
-    }
-
-    private function currentEmployee(): Employee
-    {
-        $employee = $this->currentUser()->getEmployee();
-        if (!$employee instanceof Employee) {
-            // Admins without an employee record end up here if they try to act
-            // on a request. The UI does not expose the action buttons for them
-            // in that case, so this path is a defensive guard.
-            throw $this->createAccessDeniedException('Cannot act on leave request without a linked employee record.');
-        }
-
-        return $employee;
-    }
-
-    private function requireCompany(): Company
-    {
-        $company = $this->companyRepository->findOneBy([]);
-        if (!$company instanceof Company) {
-            throw new \LogicException('No company configured.');
-        }
-
-        return $company;
     }
 }

@@ -13,11 +13,11 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Company\CurrentCompanyResolver;
 use App\Application\Employee\AnonymizationNotDueException;
 use App\Application\Employee\AnonymizationService;
-use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
-use App\Domain\Repository\CompanyRepository;
+use App\Domain\Enum\UserRole;
 use App\Domain\Repository\EmployeeRepository;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
@@ -28,13 +28,13 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 #[Route('/admin/anonymization', name: 'app_admin_anonymization_')]
-#[IsGranted('ROLE_ADMIN')]
+#[IsGranted(UserRole::ROLE_ADMIN)]
 final class AdminAnonymizationController extends AbstractController
 {
     public function __construct(
         private readonly AnonymizationService $anonymizationService,
         private readonly EmployeeRepository $employeeRepository,
-        private readonly CompanyRepository $companyRepository,
+        private readonly CurrentCompanyResolver $companies,
         private readonly ClockInterface $clock,
         private readonly TranslatorInterface $translator,
     ) {
@@ -48,9 +48,9 @@ final class AdminAnonymizationController extends AbstractController
         return $this->render('admin/anonymization/index.html.twig', [
             'due' => $this->anonymizationService->findDue($asOf),
             'already_anonymized' => $this->employeeRepository->findAlreadyAnonymizedByCompany(
-                $this->currentCompany(),
+                $this->companies->require(),
             ),
-            'retention_months' => $this->currentCompany()->getRetentionPeriodMonths(),
+            'retention_months' => $this->companies->require()->getRetentionPeriodMonths(),
         ]);
     }
 
@@ -79,19 +79,9 @@ final class AdminAnonymizationController extends AbstractController
         return $this->redirectToRoute('app_admin_anonymization_index');
     }
 
-    private function currentCompany(): Company
-    {
-        $company = $this->companyRepository->findOneBy([]);
-        if (!$company instanceof Company) {
-            throw new \LogicException('No company configured.');
-        }
-
-        return $company;
-    }
-
     private function assertSameCompany(Employee $employee): void
     {
-        if ($employee->getCompany() !== $this->currentCompany()) {
+        if ($employee->getCompany() !== $this->companies->require()) {
             throw $this->createNotFoundException();
         }
     }

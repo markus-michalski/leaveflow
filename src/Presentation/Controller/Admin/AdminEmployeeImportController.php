@@ -14,9 +14,10 @@ declare(strict_types=1);
 namespace App\Presentation\Controller\Admin;
 
 use App\Application\Import\CsvParseException;
+use App\Application\Import\EmployeeImportRowResult;
 use App\Application\Import\EmployeeImportService;
-use App\Domain\Entity\Company;
 use App\Domain\Entity\User;
+use App\Domain\Enum\UserRole;
 use App\Presentation\Form\EmployeeImportUploadFormType;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
@@ -25,6 +26,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Http\Attribute\CurrentUser;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
@@ -45,7 +47,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * key — but for SMB scale the inline form value is the simpler path.
  */
 #[Route('/admin/employees/import', name: 'app_admin_employee_import_')]
-#[IsGranted('ROLE_ADMIN')]
+#[IsGranted(UserRole::ROLE_ADMIN)]
 final class AdminEmployeeImportController extends AbstractController
 {
     public function __construct(
@@ -63,7 +65,7 @@ final class AdminEmployeeImportController extends AbstractController
     }
 
     #[Route('/preview', name: 'preview', methods: ['POST'])]
-    public function preview(Request $request): Response
+    public function preview(Request $request, #[CurrentUser] User $user): Response
     {
         $form = $this->createForm(EmployeeImportUploadFormType::class);
         $form->handleRequest($request);
@@ -81,7 +83,7 @@ final class AdminEmployeeImportController extends AbstractController
         $csv = (string) file_get_contents($upload->getPathname());
 
         try {
-            $results = $this->service->preview($csv, $this->currentCompany());
+            $results = $this->service->preview($csv, $user->getCompany());
         } catch (CsvParseException $e) {
             $form->get('file')->addError(new FormError($e->getMessage()));
 
@@ -100,7 +102,7 @@ final class AdminEmployeeImportController extends AbstractController
     }
 
     #[Route('/commit', name: 'commit', methods: ['POST'])]
-    public function commit(Request $request): Response
+    public function commit(Request $request, #[CurrentUser] User $user): Response
     {
         $token = (string) $request->request->get('_token', '');
         if (!$this->isCsrfTokenValid('employee-import-commit', $token)) {
@@ -114,7 +116,7 @@ final class AdminEmployeeImportController extends AbstractController
         }
 
         try {
-            $results = $this->service->commit($csv, $this->currentCompany());
+            $results = $this->service->commit($csv, $user->getCompany());
         } catch (CsvParseException $e) {
             $this->addFlash('error', $e->getMessage());
 
@@ -161,7 +163,7 @@ final class AdminEmployeeImportController extends AbstractController
     }
 
     /**
-     * @param list<\App\Application\Import\EmployeeImportRowResult> $results
+     * @param list<EmployeeImportRowResult> $results
      */
     private function allValid(array $results): bool
     {
@@ -175,7 +177,7 @@ final class AdminEmployeeImportController extends AbstractController
     }
 
     /**
-     * @param list<\App\Application\Import\EmployeeImportRowResult> $results
+     * @param list<EmployeeImportRowResult> $results
      */
     private function validCount(array $results): int
     {
@@ -183,18 +185,10 @@ final class AdminEmployeeImportController extends AbstractController
     }
 
     /**
-     * @param list<\App\Application\Import\EmployeeImportRowResult> $results
+     * @param list<EmployeeImportRowResult> $results
      */
     private function invalidCount(array $results): int
     {
         return \count(array_filter($results, static fn ($r): bool => !$r->isValid()));
-    }
-
-    private function currentCompany(): Company
-    {
-        $user = $this->getUser();
-        \assert($user instanceof User);
-
-        return $user->getCompany();
     }
 }

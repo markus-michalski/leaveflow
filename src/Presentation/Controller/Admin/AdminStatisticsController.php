@@ -13,10 +13,10 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Company\CurrentCompanyResolver;
 use App\Application\Statistics\MonthlyDistributionFormatter;
 use App\Application\Statistics\StatisticsService;
-use App\Domain\Entity\Company;
-use App\Domain\Repository\CompanyRepository;
+use App\Domain\Enum\UserRole;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -28,12 +28,12 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 #[Route('/admin/statistics', name: 'app_admin_statistics_')]
-#[IsGranted('ROLE_ADMIN')]
+#[IsGranted(UserRole::ROLE_ADMIN)]
 final class AdminStatisticsController extends AbstractController
 {
     public function __construct(
         private readonly StatisticsService $statistics,
-        private readonly CompanyRepository $companyRepository,
+        private readonly CurrentCompanyResolver $companies,
         private readonly ClockInterface $clock,
         private readonly TranslatorInterface $translator,
         private readonly MonthlyDistributionFormatter $monthlyFormatter,
@@ -45,7 +45,7 @@ final class AdminStatisticsController extends AbstractController
     #[Route('', name: 'index', methods: ['GET'])]
     public function index(Request $request): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
 
         $now = \DateTimeImmutable::createFromInterface($this->clock->now());
         $currentYear = (int) $now->format('Y');
@@ -67,7 +67,7 @@ final class AdminStatisticsController extends AbstractController
     #[Route('/export.pdf', name: 'export_pdf', methods: ['GET'])]
     public function exportPdf(Request $request): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
 
         $now = \DateTimeImmutable::createFromInterface($this->clock->now());
         $currentYear = (int) $now->format('Y');
@@ -125,15 +125,5 @@ final class AdminStatisticsController extends AbstractController
                 'Cache-Control' => 'private, no-store',
             ],
         );
-    }
-
-    private function requireCompany(): Company
-    {
-        $company = $this->companyRepository->findOneBy([]);
-        if (!$company instanceof Company) {
-            throw new \LogicException('No company configured.');
-        }
-
-        return $company;
     }
 }

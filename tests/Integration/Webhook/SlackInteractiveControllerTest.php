@@ -16,11 +16,13 @@ namespace App\Tests\Integration\Webhook;
 use App\Application\Notification\Slack\SlackNotifierInterface;
 use App\Application\Security\EncryptionServiceInterface;
 use App\Domain\Entity\AbsenceType;
+use App\Domain\Entity\BlackoutPeriod;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Department;
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveEntitlement;
 use App\Domain\Entity\LeaveRequest;
+use App\Domain\Entity\LeaveRequestAuditEntry;
 use App\Domain\Entity\Location;
 use App\Domain\Entity\User;
 use App\Domain\Enum\LeaveDayStatus;
@@ -33,6 +35,7 @@ use App\Domain\ValueObject\LeaveBreakdown;
 use App\Domain\ValueObject\LeaveDay;
 use App\Domain\ValueObject\WorkSchedule;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -289,6 +292,111 @@ final class SlackInteractiveControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function ownRequestCannotBeDecidedAndTheReplyFollowsTheDefaultLocale(): void
+    {
+        $this->expectEphemeralReply('Du bist nicht berechtigt');
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => 'U0MEMBER'],
+            'response_url' => 'https://hooks.slack.test/r/9',
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(LeaveRequestStatus::Pending, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function personalRepliesFollowTheLocaleOfTheActor(): void
+    {
+        $user = $this->teamMember->getUser();
+        self::assertNotNull($user);
+        $user->setLocale('en');
+        $this->em->flush();
+        $this->expectEphemeralReply('You are not allowed');
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => 'U0MEMBER'],
+            'response_url' => 'https://hooks.slack.test/r/9',
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(LeaveRequestStatus::Pending, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function rejectionStoresTheReasonInTheDefaultLocale(): void
+    {
+        $lead = $this->em->getRepository(User::class)->findOneBy(['email' => 'lead@leaveflow.test']);
+        self::assertNotNull($lead);
+        $lead->setLocale('en');
+        $this->em->flush();
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'actions' => [['action_id' => 'reject:'.$this->pending->getId()]],
+        ]);
+
+        self::assertSame(LeaveRequestStatus::Rejected, $this->reloadedStatus());
+        $audit = $this->em->getRepository(LeaveRequestAuditEntry::class)->findOneBy([
+            'leaveRequest' => $this->pending->getId(),
+            'transition' => 'reject',
+        ]);
+        self::assertNotNull($audit);
+        self::assertSame('Abgelehnt über Slack', $audit->getReason());
+    }
+
+    #[Test]
+    public function modalSubmissionWithMissingFieldsAnswersWithAFieldError(): void
+    {
+        $this->postModal(['absence_type' => ['value' => ['selected_option' => ['value' => (string) $this->urlaub->getId()]]]]);
+
+        self::assertSame(
+            ['response_action' => 'errors', 'errors' => ['absence_type' => 'Bitte alle Felder ausfüllen.']],
+            json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR),
+        );
+    }
+
+    #[Test]
+    public function modalSubmissionWithEndBeforeStartAnswersInTheLocaleOfTheEmployee(): void
+    {
+        $user = $this->teamMember->getUser();
+        self::assertNotNull($user);
+        $user->setLocale('en');
+        $this->em->flush();
+
+        $this->postModal([
+            'absence_type' => ['value' => ['selected_option' => ['value' => (string) $this->urlaub->getId()]]],
+            'start_date' => ['value' => ['selected_date' => '2099-08-04']],
+            'end_date' => ['value' => ['selected_date' => '2099-08-03']],
+        ]);
+
+        self::assertSame(
+            ['response_action' => 'errors', 'errors' => ['end_date' => 'The end date must not be before the start date.']],
+            json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR),
+        );
+    }
+
+    #[Test]
+    public function modalSubmissionFromAnUnknownSlackUserIsRejected(): void
+    {
+        $this->post([
+            'type' => 'view_submission',
+            'user' => ['id' => 'U0STRANGER'],
+            'view' => ['callback_id' => 'leave_request_submit'],
+        ]);
+
+        self::assertSame(
+            ['response_action' => 'errors', 'errors' => ['absence_type' => 'Dein Slack-Account ist nicht mit LeaveFlow verknüpft.']],
+            json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR),
+        );
+    }
+
+    #[Test]
     public function payloadWithoutTypeIsAnsweredWithAnEmptyObject(): void
     {
         $this->post(['user' => ['id' => self::LEAD_SLACK_ID]]);
@@ -351,6 +459,263 @@ final class SlackInteractiveControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
     }
 
+    #[Test]
+    public function theReplacedChannelMessageStaysInTheDefaultLocaleForAnEnglishApprover(): void
+    {
+        $leadUser = $this->em->getRepository(User::class)->findOneBy(['slackUserId' => self::LEAD_SLACK_ID]);
+        self::assertNotNull($leadUser);
+        $leadUser->setLocale('en');
+        $this->em->flush();
+
+        $notifier = $this->createMock(SlackNotifierInterface::class);
+        $notifier->expects(self::once())->method('sendResponseUrl')->with(
+            'https://hooks.slack.test/r/3',
+            ['replace_original' => true, 'text' => 'Genehmigt ✓ von Max Lead'],
+        );
+        $this->useNotifier($notifier);
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'response_url' => 'https://hooks.slack.test/r/3',
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+    }
+
+    #[Test]
+    public function anAdminWithoutADepartmentMayDecide(): void
+    {
+        $this->addSlackEmployee('U0ADMIN', 'Ada Admin', UserRole::Admin);
+        $this->em->flush();
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => 'U0ADMIN'],
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertSame(LeaveRequestStatus::Approved, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function theDeputyOfTheDepartmentMayDecide(): void
+    {
+        $deputy = $this->addSlackEmployee('U0DEPUTY', 'Dana Deputy', UserRole::Employee);
+        $department = $this->teamMember->getDepartment();
+        self::assertNotNull($department);
+        $department->assignDeputy($deputy);
+        $this->em->flush();
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => 'U0DEPUTY'],
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertSame(LeaveRequestStatus::Approved, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function aColleagueWhoIsNeitherLeadNorDeputyMayNotDecide(): void
+    {
+        $colleague = $this->addSlackEmployee('U0COLL', 'Carl Colleague', UserRole::Employee);
+        $colleague->assignToDepartment($this->teamMember->getDepartment());
+        $this->em->flush();
+        $this->expectEphemeralReply('nicht berechtigt');
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => 'U0COLL'],
+            'response_url' => 'https://hooks.slack.test/r/9',
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertSame(LeaveRequestStatus::Pending, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function theLeadOfADeactivatedDepartmentMayNotDecide(): void
+    {
+        $department = $this->teamMember->getDepartment();
+        self::assertNotNull($department);
+        $department->deactivate();
+        $this->em->flush();
+        $this->expectEphemeralReply('nicht berechtigt');
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'response_url' => 'https://hooks.slack.test/r/9',
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertSame(LeaveRequestStatus::Pending, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function decidingARequestThatIsNoLongerPendingAnswersWithAnEphemeralHint(): void
+    {
+        $this->expectEphemeralReply('nicht mehr geändert');
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+        self::assertSame(LeaveRequestStatus::Approved, $this->reloadedStatus());
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'response_url' => 'https://hooks.slack.test/r/9',
+            'actions' => [['action_id' => 'reject:'.$this->pending->getId()]],
+        ]);
+
+        self::assertSame(LeaveRequestStatus::Approved, $this->reloadedStatus());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function ignoredActionIds(): iterable
+    {
+        yield 'unknown transition' => ['frobnicate:%d'];
+        yield 'no separator' => ['approve'];
+        yield 'zero id' => ['approve:0'];
+        yield 'negative id' => ['approve:-3'];
+        yield 'not a number' => ['approve:abc'];
+        yield 'unknown request' => ['approve:999999'];
+        yield 'empty' => [''];
+    }
+
+    #[Test]
+    #[DataProvider('ignoredActionIds')]
+    public function malformedOrUnknownActionsLeaveTheRequestUntouched(string $actionId): void
+    {
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'actions' => [['action_id' => \sprintf($actionId, $this->pending->getId())]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(LeaveRequestStatus::Pending, $this->reloadedStatus());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, array<string, string>}>
+     */
+    public static function invalidModalInputs(): iterable
+    {
+        yield 'absence type of nobody' => [
+            ['absence_type' => 999999, 'start_date' => '2099-08-03', 'end_date' => '2099-08-04'],
+            ['absence_type' => 'Ungültige Abwesenheitsart.'],
+        ];
+        yield 'unparsable date' => [
+            ['absence_type' => 'urlaub', 'start_date' => 'garbage', 'end_date' => '2099-08-04'],
+            ['start_date' => 'Ungültiges Datumsformat.'],
+        ];
+        yield 'start in the past' => [
+            ['absence_type' => 'urlaub', 'start_date' => '2000-01-03', 'end_date' => '2000-01-04'],
+            ['start_date' => 'Anträge können nicht rückwirkend gestellt werden. Wende dich an die Administration, falls eine Korrektur nötig ist.'],
+        ];
+        yield 'year without an entitlement' => [
+            ['absence_type' => 'urlaub', 'start_date' => '2098-08-04', 'end_date' => '2098-08-05'],
+            ['start_date' => 'Für 2098 wurde noch kein Urlaubsanspruch angelegt. Bitte wende dich an die Administration.'],
+        ];
+        yield 'more days than the entitlement' => [
+            ['absence_type' => 'urlaub', 'start_date' => '2099-09-01', 'end_date' => '2099-10-30'],
+            ['start_date' => 'Nicht genügend Urlaubstage verfügbar.'],
+        ];
+    }
+
+    /**
+     * @param array{absence_type: int|string, start_date: string, end_date: string} $input
+     * @param array<string, string>                                                  $expectedErrors
+     */
+    #[Test]
+    #[DataProvider('invalidModalInputs')]
+    public function modalSubmissionReportsTheErrorOnTheRightField(array $input, array $expectedErrors): void
+    {
+        $typeId = 'urlaub' === $input['absence_type'] ? (string) $this->urlaub->getId() : (string) $input['absence_type'];
+
+        $this->postModal([
+            'absence_type' => ['value' => ['selected_option' => ['value' => $typeId]]],
+            'start_date' => ['value' => ['selected_date' => $input['start_date']]],
+            'end_date' => ['value' => ['selected_date' => $input['end_date']]],
+        ]);
+
+        self::assertSame(
+            ['response_action' => 'errors', 'errors' => $expectedErrors],
+            json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR),
+        );
+    }
+
+    #[Test]
+    public function modalSubmissionInsideABlackoutPeriodIsRejectedOnTheStartDate(): void
+    {
+        $this->em->persist(new BlackoutPeriod(
+            company: $this->company,
+            startDate: new \DateTimeImmutable('2099-09-20'),
+            endDate: new \DateTimeImmutable('2099-09-25'),
+            reason: 'Inventur',
+            now: new \DateTimeImmutable('2099-01-01 09:00:00'),
+        ));
+        $this->em->flush();
+
+        $this->postModal([
+            'absence_type' => ['value' => ['selected_option' => ['value' => (string) $this->urlaub->getId()]]],
+            'start_date' => ['value' => ['selected_date' => '2099-09-21']],
+            'end_date' => ['value' => ['selected_date' => '2099-09-22']],
+        ]);
+
+        self::assertSame(
+            ['response_action' => 'errors', 'errors' => ['start_date' => 'Der gewählte Zeitraum überschneidet eine Sperrfrist: Inventur.']],
+            json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR),
+        );
+    }
+
+    #[Test]
+    public function modalSubmissionWithAnAbsenceTypeOfAnotherCompanyIsRejected(): void
+    {
+        $other = new Company('Other GmbH', 30);
+        $this->em->persist($other);
+        $foreign = new AbsenceType($other, 'Fremd', true, true, '#000000');
+        $this->em->persist($foreign);
+        $this->em->flush();
+
+        $this->postModal([
+            'absence_type' => ['value' => ['selected_option' => ['value' => (string) $foreign->getId()]]],
+            'start_date' => ['value' => ['selected_date' => '2099-08-03']],
+            'end_date' => ['value' => ['selected_date' => '2099-08-04']],
+        ]);
+
+        self::assertSame(
+            ['response_action' => 'errors', 'errors' => ['absence_type' => 'Ungültige Abwesenheitsart.']],
+            json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR),
+        );
+    }
+
+    private function addSlackEmployee(string $slackId, string $name, UserRole $role): Employee
+    {
+        $user = new User($this->company, strtolower($slackId).'@leaveflow.test', $role);
+        $user->setSlackUserId($slackId);
+        $this->em->persist($user);
+        $employee = new Employee(
+            company: $this->company,
+            fullName: $name,
+            employeeNumber: 'EMP-'.$slackId,
+            location: $this->teamMember->getLocation(),
+            workSchedule: WorkSchedule::standardFullTime(),
+            joinedAt: new \DateTimeImmutable('2019-01-01'),
+            user: $user,
+        );
+        $this->em->persist($employee);
+
+        return $employee;
+    }
+
     /**
      * @param array<string, mixed> $payload
      */
@@ -367,6 +732,31 @@ final class SlackInteractiveControllerTest extends WebTestCase
             'HTTP_X_SLACK_REQUEST_TIMESTAMP' => $timestamp,
             'HTTP_X_SLACK_SIGNATURE' => $signature,
         ], $body);
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     */
+    private function postModal(array $values): void
+    {
+        $this->post([
+            'type' => 'view_submission',
+            'user' => ['id' => 'U0MEMBER'],
+            'view' => ['callback_id' => 'leave_request_submit', 'state' => ['values' => $values]],
+        ]);
+        self::assertResponseIsSuccessful();
+    }
+
+    private function expectEphemeralReply(string $text): void
+    {
+        $notifier = $this->createMock(SlackNotifierInterface::class);
+        $notifier->expects(self::once())->method('sendResponseUrl')->with(
+            'https://hooks.slack.test/r/9',
+            self::callback(static fn (array $payload): bool => 'ephemeral' === ($payload['response_type'] ?? null)
+                && \is_string($payload['text'] ?? null)
+                && str_contains($payload['text'], $text)),
+        );
+        $this->useNotifier($notifier);
     }
 
     private function configureChannelPosting(): void

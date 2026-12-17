@@ -298,6 +298,216 @@ final class AdminHolidayControllerTest extends WebTestCase
         self::assertSelectorTextContains('body', 'Brückentag');
     }
 
+    #[Test]
+    public function companyHolidayIndexListsTheEntries(): void
+    {
+        $entry = $this->storeCompanyHoliday('2025-05-30', 'Brückentag');
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/holidays/company');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('[data-testid="company-holiday-row-'.$entry->getId().'"]', 'Brückentag');
+    }
+
+    #[Test]
+    public function duplicateCompanyHolidayRendersFormErrorWith422(): void
+    {
+        $this->storeCompanyHoliday('2025-05-30', 'Brückentag');
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/holidays/company/new');
+        $form = $crawler->filter('form[data-testid="company-holiday-form"]')->form();
+        $this->client->submit($form, [
+            $form->getName().'[date]' => '30.05.2025',
+            $form->getName().'[name]' => 'Noch ein Brückentag',
+        ]);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        self::assertSelectorExists('form[data-testid="company-holiday-form"]');
+    }
+
+    #[Test]
+    public function companyHolidayWithoutNameIsNotSaved(): void
+    {
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/holidays/company/new');
+        $form = $crawler->filter('form[data-testid="company-holiday-form"]')->form();
+        $this->client->submit($form, [
+            $form->getName().'[date]' => '30.05.2025',
+            $form->getName().'[name]' => '',
+        ]);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        self::assertSame(0, $this->em->getRepository(CompanyHoliday::class)->count([]));
+    }
+
+    #[Test]
+    public function adminCanEditCompanyHoliday(): void
+    {
+        $entry = $this->storeCompanyHoliday('2025-05-30', 'Brückentag');
+        $id = $entry->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/holidays/company/'.$id.'/edit');
+        self::assertResponseIsSuccessful();
+        $form = $crawler->filter('form[data-testid="company-holiday-form"]')->form();
+        self::assertSame('Brückentag', $crawler->filter('#'.$form->getName().'_name')->attr('value'));
+
+        $this->client->submit($form, [
+            $form->getName().'[date]' => '02.06.2025',
+            $form->getName().'[name]' => 'Betriebsausflug',
+        ]);
+
+        self::assertResponseRedirects('/admin/holidays/company');
+        $this->em->clear();
+        $reloaded = $this->em->find(CompanyHoliday::class, $id);
+        self::assertInstanceOf(CompanyHoliday::class, $reloaded);
+        self::assertSame('Betriebsausflug', $reloaded->getName());
+        self::assertSame('2025-06-02', $reloaded->getDate()->format('Y-m-d'));
+    }
+
+    #[Test]
+    public function editingCompanyHolidayOntoAnotherDateThatIsTakenRendersFormErrorWith422(): void
+    {
+        $this->storeCompanyHoliday('2025-06-02', 'Betriebsausflug');
+        $entry = $this->storeCompanyHoliday('2025-05-30', 'Brückentag');
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/holidays/company/'.$entry->getId().'/edit');
+        $form = $crawler->filter('form[data-testid="company-holiday-form"]')->form();
+        $this->client->submit($form, [$form->getName().'[date]' => '02.06.2025']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+    }
+
+    #[Test]
+    public function adminCanDeleteCompanyHoliday(): void
+    {
+        $entry = $this->storeCompanyHoliday('2025-05-30', 'Brückentag');
+        $id = $entry->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/holidays/company');
+        $this->client->submit($crawler->filter('form[action="/admin/holidays/company/'.$id.'/delete"]')->form());
+
+        self::assertResponseRedirects('/admin/holidays/company');
+        $this->em->clear();
+        self::assertNull($this->em->find(CompanyHoliday::class, $id));
+    }
+
+    #[Test]
+    public function deletingCompanyHolidayWithoutValidTokenIsForbidden(): void
+    {
+        $entry = $this->storeCompanyHoliday('2025-05-30', 'Brückentag');
+        $id = $entry->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('POST', '/admin/holidays/company/'.$id.'/delete', ['_token' => 'invalid']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->em->clear();
+        self::assertNotNull($this->em->find(CompanyHoliday::class, $id));
+    }
+
+    #[Test]
+    public function overrideIndexListsTheEntries(): void
+    {
+        $override = $this->storeOverride('2025-08-08', 'Friedensfest');
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/holidays/overrides');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('[data-testid="override-row-'.$override->getId().'"]', 'Friedensfest');
+    }
+
+    #[Test]
+    public function adminCanEditOverride(): void
+    {
+        $override = $this->storeOverride('2025-08-08', 'Friedensfest');
+        $id = $override->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/holidays/overrides/'.$id.'/edit');
+        self::assertResponseIsSuccessful();
+        $form = $crawler->filter('form[data-testid="override-form"]')->form();
+        self::assertSame('Friedensfest', $crawler->filter('#'.$form->getName().'_name')->attr('value'));
+
+        $this->client->submit($form, [
+            $form->getName().'[name]' => 'Hohes Friedensfest',
+            $form->getName().'[type]' => 'removed',
+        ]);
+
+        self::assertResponseRedirects('/admin/holidays/overrides');
+        $this->em->clear();
+        $reloaded = $this->em->find(HolidayOverride::class, $id);
+        self::assertInstanceOf(HolidayOverride::class, $reloaded);
+        self::assertSame('Hohes Friedensfest', $reloaded->getName());
+        self::assertSame(HolidayOverrideType::Removed, $reloaded->getType());
+    }
+
+    #[Test]
+    public function editingOverrideOntoAnotherOverridesDateRendersFormErrorWith422(): void
+    {
+        $this->storeOverride('2025-08-15', 'Mariä Himmelfahrt');
+        $override = $this->storeOverride('2025-08-08', 'Friedensfest');
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/holidays/overrides/'.$override->getId().'/edit');
+        $form = $crawler->filter('form[data-testid="override-form"]')->form();
+        $this->client->submit($form, [$form->getName().'[date]' => '15.08.2025']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+    }
+
+    #[Test]
+    public function overrideOfAnotherCompanyIsNotFound(): void
+    {
+        $other = new Company('Other GmbH', 36);
+        $this->em->persist($other);
+        $foreign = new HolidayOverride($other, FederalState::Bayern, new \DateTimeImmutable('2025-08-08'), 'Fremd', HolidayOverrideType::Added);
+        $this->em->persist($foreign);
+        $this->em->flush();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/holidays/overrides/'.$foreign->getId().'/edit');
+
+        self::assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND);
+    }
+
+    #[Test]
+    public function deletingOverrideWithoutValidTokenIsForbidden(): void
+    {
+        $override = $this->storeOverride('2025-08-08', 'Friedensfest');
+        $id = $override->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('POST', '/admin/holidays/overrides/'.$id.'/delete', ['_token' => 'invalid']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->em->clear();
+        self::assertNotNull($this->em->find(HolidayOverride::class, $id));
+    }
+
+    private function storeCompanyHoliday(string $date, string $name): CompanyHoliday
+    {
+        $entry = new CompanyHoliday($this->company, new \DateTimeImmutable($date), $name);
+        $this->em->persist($entry);
+        $this->em->flush();
+
+        return $entry;
+    }
+
+    private function storeOverride(string $date, string $name): HolidayOverride
+    {
+        $override = new HolidayOverride($this->company, FederalState::Bayern, new \DateTimeImmutable($date), $name, HolidayOverrideType::Added);
+        $this->em->persist($override);
+        $this->em->flush();
+
+        return $override;
+    }
+
     private function seed(): void
     {
         $this->company = new Company('Acme GmbH', 36);

@@ -16,6 +16,7 @@ namespace App\Application\Notification\Teams;
 use App\Application\Notification\AfterFlushQueue;
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveRequest;
+use App\Domain\Enum\LeaveRequestTransition;
 use App\Domain\Event\LeaveRequestSubmittedEvent;
 use App\Domain\Repository\CompanyRepository;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -71,7 +72,7 @@ final readonly class TeamsNotificationSubscriber
         }
 
         $transitionName = $transition->getName();
-        if (!\in_array($transitionName, ['approve', 'reject'], true)) {
+        if (!\in_array($transitionName, [LeaveRequestTransition::Approve->value, LeaveRequestTransition::Reject->value], true)) {
             return;
         }
 
@@ -83,7 +84,7 @@ final readonly class TeamsNotificationSubscriber
         $context = $event->getContext();
         $actor = $context['actor'] ?? null;
         $decidedBy = $actor instanceof Employee ? $actor->getFullName() : '';
-        $decision = 'approve' === $transitionName ? 'approved' : 'rejected';
+        $decision = LeaveRequestTransition::Approve->value === $transitionName ? 'approved' : 'rejected';
 
         $this->afterFlush->defer(function () use ($request, $decision, $decidedBy, $webhookUrl): void {
             $card = $this->cardBuilder->buildDecisionCard($request, $decision, $decidedBy);

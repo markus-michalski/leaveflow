@@ -14,12 +14,12 @@ declare(strict_types=1);
 namespace App\Presentation\Controller\Admin;
 
 use App\Application\Admin\HolidayOverrideAdminService;
-use App\Domain\Entity\Company;
+use App\Application\Company\CurrentCompanyResolver;
 use App\Domain\Entity\HolidayOverride;
 use App\Domain\Entity\Location;
 use App\Domain\Enum\FederalState;
 use App\Domain\Enum\HolidayOverrideType as OverrideTypeEnum;
-use App\Domain\Repository\CompanyRepository;
+use App\Domain\Enum\UserRole;
 use App\Domain\Repository\HolidayOverrideRepository;
 use App\Presentation\Form\HolidayOverrideType;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -31,12 +31,12 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 #[Route('/admin/holidays/overrides', name: 'app_admin_holiday_override_')]
-#[IsGranted('ROLE_ADMIN')]
+#[IsGranted(UserRole::ROLE_ADMIN)]
 final class AdminHolidayOverrideController extends AbstractController
 {
     public function __construct(
         private readonly HolidayOverrideRepository $repository,
-        private readonly CompanyRepository $companyRepository,
+        private readonly CurrentCompanyResolver $companies,
         private readonly HolidayOverrideAdminService $overrides,
         private readonly TranslatorInterface $translator,
     ) {
@@ -45,7 +45,7 @@ final class AdminHolidayOverrideController extends AbstractController
     #[Route('', name: 'index', methods: ['GET'])]
     public function index(): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
 
         return $this->render('admin/holidays/overrides/index.html.twig', [
             'overrides' => $this->repository->findAllByCompany($company),
@@ -55,7 +55,7 @@ final class AdminHolidayOverrideController extends AbstractController
     #[Route('/new', name: 'new', methods: ['GET', 'POST'])]
     public function new(Request $request): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
         $form = $this->createForm(HolidayOverrideType::class, null, ['company' => $company]);
         $form->handleRequest($request);
 
@@ -114,7 +114,7 @@ final class AdminHolidayOverrideController extends AbstractController
     #[Route('/{id}/edit', name: 'edit', methods: ['GET', 'POST'], requirements: ['id' => '\d+'])]
     public function edit(Request $request, HolidayOverride $override): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
         if ($override->getCompany() !== $company) {
             throw $this->createNotFoundException();
         }
@@ -194,15 +194,5 @@ final class AdminHolidayOverrideController extends AbstractController
         $this->addFlash('success', $this->translator->trans('admin.holidays.override.flash.deleted'));
 
         return $this->redirectToRoute('app_admin_holiday_override_index');
-    }
-
-    private function requireCompany(): Company
-    {
-        $company = $this->companyRepository->findOneBy([]);
-        if (!$company instanceof Company) {
-            throw new \LogicException('No company configured.');
-        }
-
-        return $company;
     }
 }

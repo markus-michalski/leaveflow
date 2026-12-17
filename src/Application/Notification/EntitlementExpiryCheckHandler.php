@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Application\Notification;
 
+use App\Domain\Calculator\CalendarDays;
 use App\Domain\Entity\LeaveEntitlement;
 use App\Domain\Enum\NotificationType;
 use App\Domain\Repository\LeaveEntitlementRepository;
@@ -90,7 +91,7 @@ final readonly class EntitlementExpiryCheckHandler
             return;
         }
 
-        $daysRemaining = $this->daysBetweenDates($today, $expiresAt);
+        $daysRemaining = CalendarDays::between($today, $expiresAt);
 
         $this->dispatcher->dispatch(
             type: NotificationType::EntitlementExpiringSoon,
@@ -107,20 +108,5 @@ final readonly class EntitlementExpiryCheckHandler
         );
 
         $entitlement->markExpiryWarningSent($this->clock->now());
-    }
-
-    /**
-     * Calendar-day difference, timezone-agnostic. Doctrine returns DATE
-     * columns at midnight in PHP's default tz, while ClockInterface uses
-     * UTC — naive `diff()->days` between the two leaks DST/offset hours and
-     * shifts the count by one. Project both onto UTC midnight first.
-     */
-    private function daysBetweenDates(\DateTimeImmutable $from, \DateTimeImmutable $to): int
-    {
-        $utc = new \DateTimeZone('UTC');
-        $fromUtc = new \DateTimeImmutable($from->format('Y-m-d'), $utc);
-        $toUtc = new \DateTimeImmutable($to->format('Y-m-d'), $utc);
-
-        return (int) $fromUtc->diff($toUtc)->days;
     }
 }

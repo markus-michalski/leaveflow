@@ -19,7 +19,7 @@ use App\Domain\Entity\User;
 use App\Domain\Enum\UserRole;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\Request;
@@ -31,17 +31,17 @@ use Symfony\Contracts\Translation\LocaleAwareInterface;
 #[CoversClass(LocaleSubscriber::class)]
 final class LocaleSubscriberTest extends TestCase
 {
-    private Security&MockObject $security;
-    private LocaleAwareInterface&MockObject $translator;
-    private HttpKernelInterface&MockObject $kernel;
+    private Security&Stub $security;
+    private LocaleAwareInterface&Stub $translator;
+    private HttpKernelInterface&Stub $kernel;
     private Company $company;
     private User $user;
 
     protected function setUp(): void
     {
-        $this->security = $this->createMock(Security::class);
-        $this->translator = $this->createMock(LocaleAwareInterface::class);
-        $this->kernel = $this->createMock(HttpKernelInterface::class);
+        $this->security = $this->createStub(Security::class);
+        $this->translator = $this->createStub(LocaleAwareInterface::class);
+        $this->kernel = $this->createStub(HttpKernelInterface::class);
 
         $this->company = new Company('Acme GmbH');
         $this->user = new User($this->company, 'jane@example.com', UserRole::Employee);
@@ -62,8 +62,13 @@ final class LocaleSubscriberTest extends TestCase
     #[Test]
     public function subRequestIsIgnored(): void
     {
-        $this->security->expects(self::never())->method('getUser');
-        $this->translator->expects(self::never())->method('setLocale');
+        $security = $this->createMock(Security::class);
+        $this->security = $security;
+        $translator = $this->createMock(LocaleAwareInterface::class);
+        $this->translator = $translator;
+
+        $security->expects(self::never())->method('getUser');
+        $translator->expects(self::never())->method('setLocale');
 
         $request = Request::create('/profile');
         $event = new RequestEvent($this->kernel, $request, HttpKernelInterface::SUB_REQUEST);
@@ -74,8 +79,11 @@ final class LocaleSubscriberTest extends TestCase
     #[Test]
     public function unauthenticatedRequestLeavesLocaleUnchanged(): void
     {
+        $translator = $this->createMock(LocaleAwareInterface::class);
+        $this->translator = $translator;
+
         $this->security->method('getUser')->willReturn(null);
-        $this->translator->expects(self::never())->method('setLocale');
+        $translator->expects(self::never())->method('setLocale');
 
         $request = Request::create('/profile');
         $request->setLocale('fr');
@@ -89,9 +97,12 @@ final class LocaleSubscriberTest extends TestCase
     #[Test]
     public function nullLocaleDoesNotOverrideBrowserLocale(): void
     {
+        $translator = $this->createMock(LocaleAwareInterface::class);
+        $this->translator = $translator;
+
         $this->user->setLocale(null);
         $this->security->method('getUser')->willReturn($this->user);
-        $this->translator->expects(self::never())->method('setLocale');
+        $translator->expects(self::never())->method('setLocale');
 
         $request = Request::create('/profile');
         $request->setLocale('fr');
@@ -105,9 +116,12 @@ final class LocaleSubscriberTest extends TestCase
     #[Test]
     public function germanLocaleIsApplied(): void
     {
+        $translator = $this->createMock(LocaleAwareInterface::class);
+        $this->translator = $translator;
+
         $this->user->setLocale('de');
         $this->security->method('getUser')->willReturn($this->user);
-        $this->translator->expects(self::once())->method('setLocale')->with('de');
+        $translator->expects(self::once())->method('setLocale')->with('de');
 
         $request = Request::create('/profile');
         $event = $this->makeMainEvent($request);
@@ -120,9 +134,12 @@ final class LocaleSubscriberTest extends TestCase
     #[Test]
     public function englishLocaleIsApplied(): void
     {
+        $translator = $this->createMock(LocaleAwareInterface::class);
+        $this->translator = $translator;
+
         $this->user->setLocale('en');
         $this->security->method('getUser')->willReturn($this->user);
-        $this->translator->expects(self::once())->method('setLocale')->with('en');
+        $translator->expects(self::once())->method('setLocale')->with('en');
 
         $request = Request::create('/profile');
         $event = $this->makeMainEvent($request);

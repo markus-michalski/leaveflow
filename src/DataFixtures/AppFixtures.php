@@ -32,6 +32,7 @@ use App\Domain\Enum\LeaveDayStatus;
 use App\Domain\Enum\LeaveDayType;
 use App\Domain\Enum\LeaveEntitlementType;
 use App\Domain\Enum\LeaveRequestStatus;
+use App\Domain\Enum\LeaveRequestTransition;
 use App\Domain\Enum\NotificationType;
 use App\Domain\Enum\ScheduledJobRunStatus;
 use App\Domain\Enum\UserRole;
@@ -333,7 +334,7 @@ final class AppFixtures extends Fixture
         $manager->persist(new LeaveRequestAuditEntry(
             leaveRequest: $approvedRequest,
             actor: $maya,
-            transition: 'approve',
+            transition: LeaveRequestTransition::Approve->value,
             fromStatus: LeaveRequestStatus::Pending,
             toStatus: LeaveRequestStatus::Approved,
             occurredAt: $now->modify('-18 days')->setTime(11, 0),

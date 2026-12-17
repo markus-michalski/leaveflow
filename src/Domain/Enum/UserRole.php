@@ -19,9 +19,18 @@ enum UserRole: string
     case Manager = 'manager';
     case Employee = 'employee';
 
+    /** Symfony security roles, usable in attributes such as #[IsGranted]. */
+    public const string ROLE_ADMIN = 'ROLE_ADMIN';
+    public const string ROLE_MANAGER = 'ROLE_MANAGER';
+    public const string ROLE_EMPLOYEE = 'ROLE_EMPLOYEE';
+
     public function asSymfonyRole(): string
     {
-        return 'ROLE_'.strtoupper($this->value);
+        return match ($this) {
+            self::Admin => self::ROLE_ADMIN,
+            self::Manager => self::ROLE_MANAGER,
+            self::Employee => self::ROLE_EMPLOYEE,
+        };
     }
 
     public function label(): string

@@ -31,7 +31,7 @@ use App\Domain\ValueObject\LeaveDay;
 use App\Domain\ValueObject\WorkSchedule;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 
@@ -42,7 +42,7 @@ final class LeaveRequestEntitlementBookerTest extends TestCase
     private Employee $employee;
     private AbsenceType $deducting;
     private AbsenceType $nonDeducting;
-    private LeaveEntitlementRepository&MockObject $repository;
+    private LeaveEntitlementRepository&Stub $repository;
 
     protected function setUp(): void
     {
@@ -58,14 +58,17 @@ final class LeaveRequestEntitlementBookerTest extends TestCase
         );
         $this->deducting = new AbsenceType($this->acme, 'Urlaub', true, true, '#3B82F6');
         $this->nonDeducting = new AbsenceType($this->acme, 'Krankheit', false, false, '#EF4444');
-        $this->repository = $this->createMock(LeaveEntitlementRepository::class);
+        $this->repository = $this->createStub(LeaveEntitlementRepository::class);
     }
 
     #[Test]
     public function consumeDeductsSingleYearHoursFromRegularEntitlement(): void
     {
+        $repository = $this->createMock(LeaveEntitlementRepository::class);
+        $this->repository = $repository;
+
         $regular = $this->entitlement(2026, LeaveEntitlementType::Regular, 240.0);
-        $this->repository->expects(self::once())
+        $repository->expects(self::once())
             ->method('findByEmployeeAndYear')
             ->with($this->employee, 2026)
             ->willReturn([$regular]);
@@ -86,10 +89,13 @@ final class LeaveRequestEntitlementBookerTest extends TestCase
     #[Test]
     public function consumeSplitsMultiYearRequestByYear(): void
     {
+        $repository = $this->createMock(LeaveEntitlementRepository::class);
+        $this->repository = $repository;
+
         $e2025 = $this->entitlement(2025, LeaveEntitlementType::Regular, 240.0);
         $e2026 = $this->entitlement(2026, LeaveEntitlementType::Regular, 240.0);
 
-        $this->repository->expects(self::exactly(2))
+        $repository->expects(self::exactly(2))
             ->method('findByEmployeeAndYear')
             ->willReturnCallback(static fn (Employee $_employee, int $year): array => match ($year) {
                 2025 => [$e2025],
@@ -130,7 +136,10 @@ final class LeaveRequestEntitlementBookerTest extends TestCase
     #[Test]
     public function consumeIsNoopForNonDeductingType(): void
     {
-        $this->repository->expects(self::never())->method('findByEmployeeAndYear');
+        $repository = $this->createMock(LeaveEntitlementRepository::class);
+        $this->repository = $repository;
+
+        $repository->expects(self::never())->method('findByEmployeeAndYear');
 
         $request = $this->requestFromDays($this->nonDeducting, [
             ['2026-07-06', 8.0, LeaveDayStatus::Working],
@@ -142,10 +151,13 @@ final class LeaveRequestEntitlementBookerTest extends TestCase
     #[Test]
     public function releaseReturnsHoursPerYear(): void
     {
+        $repository = $this->createMock(LeaveEntitlementRepository::class);
+        $this->repository = $repository;
+
         $regular = $this->entitlement(2026, LeaveEntitlementType::Regular, 240.0);
         $regular->consume(40.0);
 
-        $this->repository->expects(self::once())
+        $repository->expects(self::once())
             ->method('findByEmployeeAndYear')
             ->with($this->employee, 2026)
             ->willReturn([$regular]);
@@ -164,7 +176,10 @@ final class LeaveRequestEntitlementBookerTest extends TestCase
     #[Test]
     public function releaseIsNoopForNonDeductingType(): void
     {
-        $this->repository->expects(self::never())->method('findByEmployeeAndYear');
+        $repository = $this->createMock(LeaveEntitlementRepository::class);
+        $this->repository = $repository;
+
+        $repository->expects(self::never())->method('findByEmployeeAndYear');
 
         $request = $this->requestFromDays($this->nonDeducting, [
             ['2026-07-06', 8.0, LeaveDayStatus::Working],

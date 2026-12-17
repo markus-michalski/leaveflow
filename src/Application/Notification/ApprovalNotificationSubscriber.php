@@ -16,6 +16,7 @@ namespace App\Application\Notification;
 use App\Application\Approval\ApproverResolverInterface;
 use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveRequest;
+use App\Domain\Enum\LeaveRequestTransition;
 use App\Domain\Enum\NotificationType;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Workflow\Event\CompletedEvent;
@@ -70,13 +71,13 @@ final readonly class ApprovalNotificationSubscriber
             ? $context['reason']
             : null;
 
-        match ($transition->getName()) {
-            'approve' => $this->dispatchApprovalDecided($request, $actor, 'approved', null),
-            'reject' => $this->dispatchApprovalDecided($request, $actor, 'rejected', $reason),
-            'cancel_pending' => $this->dispatchRequestWithdrawn($request),
-            'request_cancel' => $this->dispatchCancelRequested($request),
-            'confirm_cancel' => $this->dispatchCancelDecided($request, $actor, 'confirmed', null),
-            'deny_cancel' => $this->dispatchCancelDecided($request, $actor, 'denied', $reason),
+        match (LeaveRequestTransition::tryFrom($transition->getName())) {
+            LeaveRequestTransition::Approve => $this->dispatchApprovalDecided($request, $actor, 'approved', null),
+            LeaveRequestTransition::Reject => $this->dispatchApprovalDecided($request, $actor, 'rejected', $reason),
+            LeaveRequestTransition::CancelPending => $this->dispatchRequestWithdrawn($request),
+            LeaveRequestTransition::RequestCancel => $this->dispatchCancelRequested($request),
+            LeaveRequestTransition::ConfirmCancel => $this->dispatchCancelDecided($request, $actor, 'confirmed', null),
+            LeaveRequestTransition::DenyCancel => $this->dispatchCancelDecided($request, $actor, 'denied', $reason),
             // cancel_recorded stays silent — Recorded requests never fired
             // ApprovalRequested in the first place (requiresApproval=false),
             // so no manager has a stale "needs decision" notification.

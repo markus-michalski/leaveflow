@@ -17,17 +17,20 @@ use App\DataFixtures\AppFixtures;
 use App\Domain\Entity\AbsenceType;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
+use App\Domain\Entity\LeaveEntitlement;
 use App\Domain\Entity\LeaveRequest;
 use App\Domain\Entity\Location;
 use App\Domain\Entity\User;
 use App\Domain\Enum\LeaveDayStatus;
 use App\Domain\Enum\LeaveDayType;
+use App\Domain\Enum\LeaveEntitlementType;
 use App\Domain\Enum\UserRole;
 use App\Domain\Enum\Weekday;
 use App\Domain\ValueObject\LeaveBreakdown;
 use App\Domain\ValueObject\LeaveDay;
 use App\Domain\ValueObject\WorkSchedule;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -302,6 +305,182 @@ final class AdminEmployeeControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function editLinksAndUnlinksTheLoginAccount(): void
+    {
+        [$employee] = $this->seedEmployeeWithoutRequests();
+        $this->em->flush();
+        $id = $employee->getId();
+        $login = $this->em->getRepository(User::class)->findOneBy(['email' => 'employee@leaveflow.test']);
+        self::assertNotNull($login);
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/employees/'.$id.'/edit');
+        $form = $crawler->filter('form[data-testid="admin-employee-form"]')->form();
+        $this->client->submit($form, [$form->getName().'[user]' => (string) $login->getId()]);
+        self::assertResponseRedirects('/admin/employees');
+
+        $this->em->clear();
+        self::assertSame('employee@leaveflow.test', $this->em->find(Employee::class, $id)?->getUser()?->getEmail());
+
+        $crawler = $this->client->request('GET', '/admin/employees/'.$id.'/edit');
+        $form = $crawler->filter('form[data-testid="admin-employee-form"]')->form();
+        $this->client->submit($form, [$form->getName().'[user]' => '']);
+        self::assertResponseRedirects('/admin/employees');
+
+        $this->em->clear();
+        self::assertNull($this->em->find(Employee::class, $id)?->getUser());
+    }
+
+    #[Test]
+    public function editStoresTheLeavingDate(): void
+    {
+        [$employee] = $this->seedEmployeeWithoutRequests();
+        $this->em->flush();
+        $id = $employee->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/employees/'.$id.'/edit');
+        $form = $crawler->filter('form[data-testid="admin-employee-form"]')->form();
+        $this->client->submit($form, [$form->getName().'[leftAt]' => '31.12.2026']);
+
+        self::assertResponseRedirects('/admin/employees');
+        $this->em->clear();
+        self::assertSame('2026-12-31', $this->em->find(Employee::class, $id)?->getLeftAt()?->format('Y-m-d'));
+    }
+
+    #[Test]
+    public function exitFormRendersForAnActiveEmployee(): void
+    {
+        [$employee] = $this->seedEmployeeWithoutRequests();
+        $this->em->flush();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/employees/'.$employee->getId().'/exit');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('form');
+    }
+
+    #[Test]
+    public function exitSetsTheLeavingDateAndRedirectsToTheList(): void
+    {
+        [$employee] = $this->seedEmployeeWithoutRequests();
+        $this->em->flush();
+        $id = $employee->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/employees/'.$id.'/exit');
+        $form = $crawler->filter('main form')->form();
+        $formName = $form->getName();
+
+        $this->client->submit($form, [
+            $formName.'[exitDate]' => '2026-06-30',
+            $formName.'[exitLeaveHandling]' => 'pay_out',
+        ]);
+
+        self::assertResponseRedirects('/admin/employees');
+        $this->em->clear();
+        $left = $this->em->find(Employee::class, $id);
+        self::assertNotNull($left);
+        self::assertSame('2026-06-30', $left->getLeftAt()?->format('Y-m-d'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function exitHandlings(): iterable
+    {
+        yield 'pay out' => ['pay_out', 'Abgeltung manuell'];
+        yield 'mandatory consumption' => ['mandatory_consumption', 'vor dem Austrittsdatum genommen'];
+        yield 'release from work' => ['freistellung', 'als Freistellung einbuchen'];
+    }
+
+    #[Test]
+    #[DataProvider('exitHandlings')]
+    public function exitWithRemainingLeaveWarnsWithTheHoursAndTheHandlingNote(string $handling, string $expectedNote): void
+    {
+        [$employee] = $this->seedEmployeeWithoutRequests();
+        $this->em->persist(new LeaveEntitlement($employee, 2026, LeaveEntitlementType::Regular, 240.0));
+        $this->em->flush();
+        $id = $employee->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/employees/'.$id.'/exit');
+        $form = $crawler->filter('main form')->form();
+        $formName = $form->getName();
+        $this->client->submit($form, [
+            $formName.'[exitDate]' => '2026-06-30',
+            $formName.'[exitLeaveHandling]' => $handling,
+        ]);
+
+        self::assertResponseRedirects('/admin/employees');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Verbleibende Stunden');
+        self::assertSelectorTextContains('body', $expectedNote);
+    }
+
+    #[Test]
+    public function exitOfAnEmployeeOfAnotherCompanyIsNotFound(): void
+    {
+        $other = new Company('Other GmbH', 30);
+        $this->em->persist($other);
+        $location = new Location($other, 'HQ', 'DE', 'DE-BY', 'München');
+        $this->em->persist($location);
+        $foreign = new Employee($other, 'Frieda Fremd', 'EMP-X', $location, WorkSchedule::standardFullTime(), new \DateTimeImmutable('2024-01-01'));
+        $this->em->persist($foreign);
+        $this->em->flush();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/employees/'.$foreign->getId().'/exit');
+
+        self::assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND);
+    }
+
+    #[Test]
+    public function editShowsTheProRataHintForSomeoneWhoJoinedThisYear(): void
+    {
+        [$employee] = $this->seedEmployeeWithoutRequests();
+        $joined = new \DateTimeImmutable('first day of october this year');
+        $employee->updateJoinedAt($joined);
+        $this->em->flush();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/employees/'.$employee->getId().'/edit');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('body', 'Zwölftelregel');
+        self::assertSelectorTextContains('body', $joined->format('d.m.Y'));
+    }
+
+    #[Test]
+    public function exitOfAnAlreadyExitedEmployeeRedirectsToEditWithAWarning(): void
+    {
+        [$employee] = $this->seedEmployeeWithoutRequests();
+        $employee->markLeft(new \DateTimeImmutable('2025-12-31'));
+        $this->em->flush();
+        $id = $employee->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/employees/'.$id.'/exit');
+
+        self::assertResponseRedirects('/admin/employees/'.$id.'/edit');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('[role="alert"]', 'ist bereits ausgetreten');
+    }
+
+    #[Test]
+    public function exitIsForbiddenForAManager(): void
+    {
+        [$employee] = $this->seedEmployeeWithoutRequests();
+        $this->em->flush();
+
+        $this->loginAs('manager@leaveflow.test');
+        $this->client->request('GET', '/admin/employees/'.$employee->getId().'/exit');
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+    }
+
+    #[Test]
     public function managerIsForbiddenFromEmployeeManagement(): void
     {
         $this->loginAs('manager@leaveflow.test');
@@ -390,6 +569,26 @@ final class AdminEmployeeControllerTest extends WebTestCase
         self::assertStringStartsWith("\xEF\xBB\xBF", (string) $response->getContent());
         self::assertStringContainsString('Anna Aktiv', (string) $response->getContent());
         self::assertStringContainsString('Berta Beendet', (string) $response->getContent());
+    }
+
+    #[Test]
+    public function exportCsvWritesExactRowsAndNeutralisesFormulaCells(): void
+    {
+        $company = $this->em->getRepository(Company::class)->findOneBy([]);
+        \assert($company instanceof Company);
+
+        $employee = new Employee($company, '=HYPERLINK("x")', 'EMP-F01', $this->hq, WorkSchedule::standardFullTime(), new \DateTimeImmutable('2024-02-01'));
+        $employee->markLeft(new \DateTimeImmutable('2024-06-30'));
+        $this->em->persist($employee);
+        $this->em->flush();
+
+        $this->loginAs('admin@leaveflow.test');
+        $csrfToken = $this->fetchExportCsrfToken();
+        $this->client->request('POST', '/admin/employees/export', ['filter' => 'inactive', '_token' => $csrfToken]);
+
+        $lines = explode("\n", (string) $this->client->getResponse()->getContent());
+        self::assertSame("\xEF\xBB\xBFName,Personalnummer,Standort,Status,Wochenstunden,Eintritt,Austritt,Login", $lines[0]);
+        self::assertContains('"\'=HYPERLINK(""x"")",EMP-F01,'.$this->hq->getName().',Inaktiv,40,2024-02-01,2024-06-30,', $lines);
     }
 
     #[Test]

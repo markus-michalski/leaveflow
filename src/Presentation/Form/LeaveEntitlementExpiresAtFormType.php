@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Presentation\Form;
 
+use App\Domain\Policy\CarryoverExpiryPolicy;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\DateType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
@@ -78,8 +79,7 @@ final class LeaveEntitlementExpiresAtFormType extends AbstractType
                         return;
                     }
                     // BUrlG §7 Abs. 3 floor: admin may extend, not shorten.
-                    $burlgFloor = new \DateTimeImmutable(\sprintf('%d-03-31', $entitlementYear));
-                    if ($expiresAt < $burlgFloor) {
+                    if (!CarryoverExpiryPolicy::allows(\DateTimeImmutable::createFromInterface($expiresAt), $entitlementYear)) {
                         $event->getForm()->get('expiresAt')->addError(new FormError(
                             $this->translator->trans('admin.entitlements.error.expires_before_burlg_floor', [
                                 '%year%' => (string) $entitlementYear,

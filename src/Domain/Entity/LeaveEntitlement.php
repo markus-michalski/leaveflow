@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace App\Domain\Entity;
 
 use App\Domain\Enum\LeaveEntitlementType;
+use App\Domain\Policy\CarryoverExpiryPolicy;
 use App\Domain\Repository\LeaveEntitlementRepository;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
@@ -256,16 +257,11 @@ class LeaveEntitlement
     }
 
     /**
-     * BUrlG §7 Abs. 3 grants employees a 3-month grace period (until 31.03.
-     * of the carryover year) to use untaken leave. The employer cannot
-     * unilaterally shorten this floor — admin can only EXTEND (illness,
-     * parental leave, missing employer notice per BAG case law). For a
-     * year=N carryover the earliest valid expiresAt is therefore N-03-31.
+     * The expiry must respect the BUrlG floor, see CarryoverExpiryPolicy.
      */
     private function assertExpiresAtRespectsBurlgFloor(\DateTimeImmutable $expiresAt, int $year): void
     {
-        $burlgFloor = new \DateTimeImmutable(\sprintf('%d-03-31', $year));
-        if ($expiresAt < $burlgFloor) {
+        if (!CarryoverExpiryPolicy::allows($expiresAt, $year)) {
             throw new \InvalidArgumentException(\sprintf('LeaveEntitlement.expiresAt must not be before %d-03-31 (BUrlG §7 Abs. 3 floor; got %s).', $year, $expiresAt->format('Y-m-d')));
         }
     }

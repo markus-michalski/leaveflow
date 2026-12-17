@@ -14,11 +14,11 @@ declare(strict_types=1);
 namespace App\Presentation\Controller\Admin;
 
 use App\Application\Admin\DepartmentAdminService;
+use App\Application\Company\CurrentCompanyResolver;
 use App\Application\Input\InputValue;
-use App\Domain\Entity\Company;
 use App\Domain\Entity\Department;
 use App\Domain\Entity\Employee;
-use App\Domain\Repository\CompanyRepository;
+use App\Domain\Enum\UserRole;
 use App\Domain\Repository\DepartmentRepository;
 use App\Presentation\Form\DepartmentType;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -29,12 +29,12 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 #[Route('/admin/departments', name: 'app_admin_department_')]
-#[IsGranted('ROLE_ADMIN')]
+#[IsGranted(UserRole::ROLE_ADMIN)]
 final class AdminDepartmentController extends AbstractController
 {
     public function __construct(
         private readonly DepartmentRepository $departmentRepository,
-        private readonly CompanyRepository $companyRepository,
+        private readonly CurrentCompanyResolver $companies,
         private readonly DepartmentAdminService $departments,
         private readonly TranslatorInterface $translator,
     ) {
@@ -43,7 +43,7 @@ final class AdminDepartmentController extends AbstractController
     #[Route('', name: 'index', methods: ['GET'])]
     public function index(): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
 
         return $this->render('admin/departments/index.html.twig', [
             'departments' => $this->departmentRepository->findByCompany($company),
@@ -53,7 +53,7 @@ final class AdminDepartmentController extends AbstractController
     #[Route('/new', name: 'new', methods: ['GET', 'POST'])]
     public function new(Request $request): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
 
         $form = $this->createForm(DepartmentType::class, null, ['company' => $company]);
         $form->get('active')->setData(true);
@@ -187,15 +187,5 @@ final class AdminDepartmentController extends AbstractController
         $this->addFlash('success', $this->translator->trans('admin.departments.flash.deleted', ['%name%' => $name]));
 
         return $this->redirectToRoute('app_admin_department_index');
-    }
-
-    private function requireCompany(): Company
-    {
-        $company = $this->companyRepository->findOneBy([]);
-        if (!$company instanceof Company) {
-            throw new \LogicException('No company configured.');
-        }
-
-        return $company;
     }
 }

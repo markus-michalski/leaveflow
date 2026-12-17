@@ -15,6 +15,7 @@ namespace App\Presentation\Controller\Admin;
 
 use App\Application\Scheduler\ScheduledJobConfigManagerInterface;
 use App\Application\Scheduler\ScheduledJobRegistry;
+use App\Domain\Enum\UserRole;
 use App\Domain\Repository\ScheduledJobConfigRepository;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -36,7 +37,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * lands as a phase 3.5.
  */
 #[Route('/admin/scheduled-jobs', name: 'app_admin_scheduled_job_')]
-#[IsGranted('ROLE_ADMIN')]
+#[IsGranted(UserRole::ROLE_ADMIN)]
 final class AdminScheduledJobController extends AbstractController
 {
     public function __construct(

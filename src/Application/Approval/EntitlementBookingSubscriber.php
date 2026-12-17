@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace App\Application\Approval;
 
 use App\Domain\Entity\LeaveRequest;
+use App\Domain\Enum\LeaveRequestTransition;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Workflow\Event\TransitionEvent;
 
@@ -36,8 +37,8 @@ use Symfony\Component\Workflow\Event\TransitionEvent;
  * Persist-only: the caller that triggered the workflow is responsible for
  * flushing, same pattern as ApprovalAuditSubscriber.
  */
-#[AsEventListener(event: 'workflow.leave_request_approval.transition.approve')]
-#[AsEventListener(event: 'workflow.leave_request_approval.transition.confirm_cancel', method: 'onConfirmCancel')]
+#[AsEventListener(event: 'workflow.leave_request_approval.transition.'.LeaveRequestTransition::Approve->value)]
+#[AsEventListener(event: 'workflow.leave_request_approval.transition.'.LeaveRequestTransition::ConfirmCancel->value, method: 'onConfirmCancel')]
 final readonly class EntitlementBookingSubscriber
 {
     public function __construct(

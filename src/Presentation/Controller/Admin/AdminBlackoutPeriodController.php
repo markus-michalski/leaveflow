@@ -14,11 +14,12 @@ declare(strict_types=1);
 namespace App\Presentation\Controller\Admin;
 
 use App\Application\Admin\BlackoutPeriodAdminService;
+use App\Application\Company\CurrentCompanyResolver;
 use App\Domain\Entity\BlackoutPeriod;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Department;
+use App\Domain\Enum\UserRole;
 use App\Domain\Repository\BlackoutPeriodRepository;
-use App\Domain\Repository\CompanyRepository;
 use App\Presentation\Form\BlackoutPeriodType;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
@@ -34,12 +35,12 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * ranges that prevent leave requests company-wide or per Department.
  */
 #[Route('/admin/blackout-periods', name: 'app_admin_blackout_period_')]
-#[IsGranted('ROLE_ADMIN')]
+#[IsGranted(UserRole::ROLE_ADMIN)]
 final class AdminBlackoutPeriodController extends AbstractController
 {
     public function __construct(
         private readonly BlackoutPeriodRepository $repository,
-        private readonly CompanyRepository $companyRepository,
+        private readonly CurrentCompanyResolver $companies,
         private readonly BlackoutPeriodAdminService $periods,
         private readonly TranslatorInterface $translator,
         private readonly ClockInterface $clock,
@@ -49,7 +50,7 @@ final class AdminBlackoutPeriodController extends AbstractController
     #[Route('', name: 'index', methods: ['GET'])]
     public function index(): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
 
         return $this->render('admin/blackout_periods/index.html.twig', [
             'periods' => $this->repository->findAllForCompany($company),
@@ -59,7 +60,7 @@ final class AdminBlackoutPeriodController extends AbstractController
     #[Route('/new', name: 'new', methods: ['GET', 'POST'])]
     public function new(Request $request): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
         $form = $this->createForm(BlackoutPeriodType::class, null, ['company' => $company]);
         $form->handleRequest($request);
 
@@ -100,7 +101,7 @@ final class AdminBlackoutPeriodController extends AbstractController
     #[Route('/{id}/edit', name: 'edit', methods: ['GET', 'POST'], requirements: ['id' => '\d+'])]
     public function edit(Request $request, BlackoutPeriod $period): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
         $this->assertSameCompany($period, $company);
 
         $form = $this->createForm(BlackoutPeriodType::class, null, ['company' => $company]);
@@ -150,7 +151,7 @@ final class AdminBlackoutPeriodController extends AbstractController
     #[Route('/{id}/delete', name: 'delete', methods: ['POST'], requirements: ['id' => '\d+'])]
     public function delete(Request $request, BlackoutPeriod $period): Response
     {
-        $company = $this->requireCompany();
+        $company = $this->companies->require();
         $this->assertSameCompany($period, $company);
 
         $token = (string) $request->request->get('_token');
@@ -163,16 +164,6 @@ final class AdminBlackoutPeriodController extends AbstractController
         $this->addFlash('success', $this->translator->trans('admin.blackout_periods.flash.deleted'));
 
         return $this->redirectToRoute('app_admin_blackout_period_index');
-    }
-
-    private function requireCompany(): Company
-    {
-        $company = $this->companyRepository->findOneBy([]);
-        if (!$company instanceof Company) {
-            throw new \LogicException('No company configured.');
-        }
-
-        return $company;
     }
 
     private function assertSameCompany(BlackoutPeriod $period, Company $company): void

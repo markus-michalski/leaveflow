@@ -25,7 +25,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
 use Symfony\Component\Clock\MockClock;
@@ -44,21 +44,21 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 #[CoversClass(NotificationDispatcher::class)]
 final class NotificationDispatcherTest extends TestCase
 {
-    private EntityManagerInterface&MockObject $em;
-    private MailerInterface&MockObject $mailer;
-    private NotificationPreferenceRepository&MockObject $preferences;
-    private TranslatorInterface&MockObject $translator;
+    private EntityManagerInterface&Stub $em;
+    private MailerInterface&Stub $mailer;
+    private NotificationPreferenceRepository&Stub $preferences;
+    private TranslatorInterface&Stub $translator;
     private MockClock $clock;
     private AfterFlushQueue $afterFlush;
     private User $recipient;
 
     protected function setUp(): void
     {
-        $this->em = $this->createMock(EntityManagerInterface::class);
-        $this->mailer = $this->createMock(MailerInterface::class);
+        $this->em = $this->createStub(EntityManagerInterface::class);
+        $this->mailer = $this->createStub(MailerInterface::class);
         $this->afterFlush = new AfterFlushQueue();
-        $this->preferences = $this->createMock(NotificationPreferenceRepository::class);
-        $this->translator = $this->createMock(TranslatorInterface::class);
+        $this->preferences = $this->createStub(NotificationPreferenceRepository::class);
+        $this->translator = $this->createStub(TranslatorInterface::class);
         $this->clock = new MockClock('2026-05-02 09:00:00', 'UTC');
 
         $acme = new Company('Acme GmbH');
@@ -80,10 +80,13 @@ final class NotificationDispatcherTest extends TestCase
     #[Test]
     public function persistsNotificationWithCoreFields(): void
     {
+        $em = $this->createMock(EntityManagerInterface::class);
+        $this->em = $em;
+
         $this->preferences->method('isEmailEnabledFor')->willReturn(false);
 
         $captured = null;
-        $this->em->expects(self::once())
+        $em->expects(self::once())
             ->method('persist')
             ->with(self::callback(static function (Notification $n) use (&$captured): bool {
                 $captured = $n;
@@ -108,10 +111,13 @@ final class NotificationDispatcherTest extends TestCase
     #[Test]
     public function setsCreatedAtFromClock(): void
     {
+        $em = $this->createMock(EntityManagerInterface::class);
+        $this->em = $em;
+
         $this->preferences->method('isEmailEnabledFor')->willReturn(false);
 
         $captured = null;
-        $this->em->expects(self::once())
+        $em->expects(self::once())
             ->method('persist')
             ->with(self::callback(static function (Notification $n) use (&$captured): bool {
                 $captured = $n;
@@ -136,10 +142,13 @@ final class NotificationDispatcherTest extends TestCase
     #[Test]
     public function passesRelatedEntityRefThrough(): void
     {
+        $em = $this->createMock(EntityManagerInterface::class);
+        $this->em = $em;
+
         $this->preferences->method('isEmailEnabledFor')->willReturn(false);
 
         $captured = null;
-        $this->em->expects(self::once())
+        $em->expects(self::once())
             ->method('persist')
             ->with(self::callback(static function (Notification $n) use (&$captured): bool {
                 $captured = $n;
@@ -164,7 +173,14 @@ final class NotificationDispatcherTest extends TestCase
     #[Test]
     public function sendsEmailWhenPreferenceAllows(): void
     {
-        $this->preferences->expects(self::once())
+        $em = $this->createMock(EntityManagerInterface::class);
+        $this->em = $em;
+        $mailer = $this->createMock(MailerInterface::class);
+        $this->mailer = $mailer;
+        $preferences = $this->createMock(NotificationPreferenceRepository::class);
+        $this->preferences = $preferences;
+
+        $preferences->expects(self::once())
             ->method('isEmailEnabledFor')
             ->with($this->recipient, NotificationType::ApprovalRequested)
             ->willReturn(true);
@@ -175,10 +191,10 @@ final class NotificationDispatcherTest extends TestCase
                 : $id,
         );
 
-        $this->em->expects(self::once())->method('persist');
+        $em->expects(self::once())->method('persist');
 
         $captured = null;
-        $this->mailer->expects(self::once())
+        $mailer->expects(self::once())
             ->method('send')
             ->with(self::callback(static function (TemplatedEmail $email) use (&$captured): bool {
                 $captured = $email;
@@ -216,16 +232,25 @@ final class NotificationDispatcherTest extends TestCase
     #[Test]
     public function skipsEmailWhenPreferenceDisabled(): void
     {
-        $this->preferences->expects(self::once())
+        $em = $this->createMock(EntityManagerInterface::class);
+        $this->em = $em;
+        $mailer = $this->createMock(MailerInterface::class);
+        $this->mailer = $mailer;
+        $preferences = $this->createMock(NotificationPreferenceRepository::class);
+        $this->preferences = $preferences;
+        $translator = $this->createMock(TranslatorInterface::class);
+        $this->translator = $translator;
+
+        $preferences->expects(self::once())
             ->method('isEmailEnabledFor')
             ->with($this->recipient, NotificationType::ApprovalDecided)
             ->willReturn(false);
 
         // In-app channel must still persist — only email is opted out.
-        $this->em->expects(self::once())->method('persist');
+        $em->expects(self::once())->method('persist');
 
-        $this->mailer->expects(self::never())->method('send');
-        $this->translator->expects(self::never())->method('trans');
+        $mailer->expects(self::never())->method('send');
+        $translator->expects(self::never())->method('trans');
 
         $this->createDispatcher()->dispatch(
             type: NotificationType::ApprovalDecided,
@@ -238,13 +263,20 @@ final class NotificationDispatcherTest extends TestCase
     #[Test]
     public function buildsDecisionAwareSubjectKeyForApprovalDecided(): void
     {
+        $em = $this->createMock(EntityManagerInterface::class);
+        $this->em = $em;
+        $mailer = $this->createMock(MailerInterface::class);
+        $this->mailer = $mailer;
+        $translator = $this->createMock(TranslatorInterface::class);
+        $this->translator = $translator;
+
         // ApprovalDecided/CancelDecided have decision-specific subject keys
         // in the translation file (approved/rejected/confirmed/denied) —
         // the dispatcher must resolve the sub-key in PHP since the
         // subject can't be deferred to a Twig template.
         $this->preferences->method('isEmailEnabledFor')->willReturn(true);
 
-        $this->translator->expects(self::once())
+        $translator->expects(self::once())
             ->method('trans')
             ->with(
                 'email.approval_decided.approved.subject',
@@ -253,8 +285,8 @@ final class NotificationDispatcherTest extends TestCase
             )
             ->willReturn('Antrag genehmigt');
 
-        $this->em->expects(self::once())->method('persist');
-        $this->mailer->expects(self::once())->method('send');
+        $em->expects(self::once())->method('persist');
+        $mailer->expects(self::once())->method('send');
 
         $this->createDispatcher()->dispatch(
             type: NotificationType::ApprovalDecided,
@@ -267,9 +299,16 @@ final class NotificationDispatcherTest extends TestCase
     #[Test]
     public function buildsDecisionAwareSubjectKeyForCancelDecided(): void
     {
+        $em = $this->createMock(EntityManagerInterface::class);
+        $this->em = $em;
+        $mailer = $this->createMock(MailerInterface::class);
+        $this->mailer = $mailer;
+        $translator = $this->createMock(TranslatorInterface::class);
+        $this->translator = $translator;
+
         $this->preferences->method('isEmailEnabledFor')->willReturn(true);
 
-        $this->translator->expects(self::once())
+        $translator->expects(self::once())
             ->method('trans')
             ->with(
                 'email.cancel_decided.denied.subject',
@@ -278,8 +317,8 @@ final class NotificationDispatcherTest extends TestCase
             )
             ->willReturn('Stornierung abgelehnt');
 
-        $this->em->expects(self::once())->method('persist');
-        $this->mailer->expects(self::once())->method('send');
+        $em->expects(self::once())->method('persist');
+        $mailer->expects(self::once())->method('send');
 
         $this->createDispatcher()->dispatch(
             type: NotificationType::CancelDecided,
@@ -292,6 +331,13 @@ final class NotificationDispatcherTest extends TestCase
     #[Test]
     public function wrapsPayloadKeysWithPercentSignsForTranslator(): void
     {
+        $em = $this->createMock(EntityManagerInterface::class);
+        $this->em = $em;
+        $mailer = $this->createMock(MailerInterface::class);
+        $this->mailer = $mailer;
+        $translator = $this->createMock(TranslatorInterface::class);
+        $this->translator = $translator;
+
         // Symfony's default MessageFormatter does strtr-based substitution.
         // Bare keys ('employeeName') match as substrings inside the
         // '%employeeName%' placeholder and produce '%Erik Employee%' — only
@@ -299,7 +345,7 @@ final class NotificationDispatcherTest extends TestCase
         // before calling the translator avoids that.
         $this->preferences->method('isEmailEnabledFor')->willReturn(true);
 
-        $this->translator->expects(self::once())
+        $translator->expects(self::once())
             ->method('trans')
             ->with(
                 'email.approval_requested.subject',
@@ -308,8 +354,8 @@ final class NotificationDispatcherTest extends TestCase
             )
             ->willReturn('Antrag von Jane Doe ab 06.07.2026');
 
-        $this->em->expects(self::once())->method('persist');
-        $this->mailer->expects(self::once())->method('send');
+        $em->expects(self::once())->method('persist');
+        $mailer->expects(self::once())->method('send');
 
         $this->createDispatcher()->dispatch(
             type: NotificationType::ApprovalRequested,
@@ -349,9 +395,12 @@ final class NotificationDispatcherTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function dropsTheEmailWhenTheFlushFails(): void
     {
+        $mailer = $this->createMock(MailerInterface::class);
+        $this->mailer = $mailer;
+
         $this->preferences->method('isEmailEnabledFor')->willReturn(true);
         $this->translator->method('trans')->willReturn('Betreff');
-        $this->mailer->expects(self::never())->method('send');
+        $mailer->expects(self::never())->method('send');
 
         $this->createDispatcher()->dispatch(
             type: NotificationType::ApprovalRequested,

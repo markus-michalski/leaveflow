@@ -39,18 +39,24 @@ class LeaveRequestRepository extends ServiceEntityRepository
      *
      * The threshold is per-company (Company.approvalEscalationDays), so we
      * compare requestedAt against `now - company.approvalEscalationDays
-     * days` directly via DQL/SQL date arithmetic.
+     * days`. The arithmetic sits on the right-hand side, so the
+     * requested_at column is compared bare; the status filter uses the
+     * status index. Employee, company and
+     * absence type are fetched in the same query because the handler reads
+     * all three for every request.
      *
      * @return list<LeaveRequest>
      */
     public function findPendingNeedingEscalation(\DateTimeImmutable $now): array
     {
         return $this->createQueryBuilder('r')
+            ->addSelect('e', 'c', 't')
             ->innerJoin('r.employee', 'e')
             ->innerJoin('e.company', 'c')
+            ->innerJoin('r.absenceType', 't')
             ->where('r.status = :status')
             ->andWhere('r.escalationNotifiedAt IS NULL')
-            ->andWhere("DATE_ADD(r.requestedAt, c.approvalEscalationDays, 'day') <= :now")
+            ->andWhere("r.requestedAt <= DATE_SUB(:now, c.approvalEscalationDays, 'day')")
             ->setParameter('status', LeaveRequestStatus::Pending)
             ->setParameter('now', $now)
             ->orderBy('r.requestedAt', 'ASC')
@@ -68,7 +74,9 @@ class LeaveRequestRepository extends ServiceEntityRepository
     public function findActionableByApprover(Employee $approver): array
     {
         return $this->createQueryBuilder('r')
+            ->addSelect('e', 't')
             ->innerJoin('r.employee', 'e')
+            ->innerJoin('r.absenceType', 't')
             ->innerJoin('e.department', 'd')
             ->where('r.status IN (:statuses)')
             ->andWhere('d.active = true')
@@ -96,7 +104,9 @@ class LeaveRequestRepository extends ServiceEntityRepository
     public function findAllByApprover(Employee $approver): array
     {
         return $this->createQueryBuilder('r')
+            ->addSelect('e', 't')
             ->innerJoin('r.employee', 'e')
+            ->innerJoin('r.absenceType', 't')
             ->innerJoin('e.department', 'd')
             ->where('d.lead = :approver OR d.deputy = :approver')
             ->andWhere('e != :approver')
@@ -176,7 +186,9 @@ class LeaveRequestRepository extends ServiceEntityRepository
     public function findActionableInCompany(Company $company): array
     {
         return $this->createQueryBuilder('r')
+            ->addSelect('e', 't')
             ->innerJoin('r.employee', 'e')
+            ->innerJoin('r.absenceType', 't')
             ->where('r.status IN (:statuses)')
             ->andWhere('e.company = :company')
             ->setParameter('statuses', [
@@ -199,7 +211,9 @@ class LeaveRequestRepository extends ServiceEntityRepository
     public function findAllInCompany(Company $company): array
     {
         return $this->createQueryBuilder('r')
+            ->addSelect('e', 't')
             ->innerJoin('r.employee', 'e')
+            ->innerJoin('r.absenceType', 't')
             ->where('e.company = :company')
             ->setParameter('company', $company)
             ->orderBy('r.requestedAt', 'DESC')
@@ -381,7 +395,9 @@ class LeaveRequestRepository extends ServiceEntityRepository
         ?Employee $excludingEmployee = null,
     ): array {
         $qb = $this->createQueryBuilder('r')
+            ->addSelect('e', 't')
             ->innerJoin('r.employee', 'e')
+            ->innerJoin('r.absenceType', 't')
             ->where('r.status IN (:statuses)')
             ->andWhere('e.company = :company')
             ->andWhere('r.startDate <= :rangeEnd')

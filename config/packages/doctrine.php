@@ -29,24 +29,20 @@ return static function (ContainerConfigurator $container): void {
             'validate_xml_mapping' => true,
             'naming_strategy' => 'doctrine.orm.naming_strategy.underscore_number_aware',
             'auto_mapping' => true,
+            'use_schema_editor_api' => true,
             'mappings' => [
                 'App' => [
                     'type' => 'attribute',
                     'is_bundle' => false,
                     'dir' => '%kernel.project_dir%/src/Domain/Entity',
                     'prefix' => 'App\Domain\Entity',
-                    'alias' => 'App',
                 ],
                 'AppValueObject' => [
                     'type' => 'attribute',
                     'is_bundle' => false,
                     'dir' => '%kernel.project_dir%/src/Domain/ValueObject',
                     'prefix' => 'App\Domain\ValueObject',
-                    'alias' => 'AppValueObject',
                 ],
-            ],
-            'controller_resolver' => [
-                'auto_mapping' => false,
             ],
         ],
     ]);

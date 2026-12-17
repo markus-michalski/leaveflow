@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Application\Notification;
 
+use App\Domain\Calculator\CalendarDays;
 use App\Domain\Entity\LeaveRequest;
 use App\Domain\Enum\NotificationType;
 use App\Domain\Repository\LeaveRequestRepository;
@@ -107,7 +108,7 @@ final readonly class ApprovalEscalationCheckHandler
             'absenceTypeName' => $request->getAbsenceType()->getName(),
             'startDate' => $request->getStartDate()->format('d.m.Y'),
             'endDate' => $request->getEndDate()->format('d.m.Y'),
-            'daysWaiting' => $this->daysBetweenDates($request->getRequestedAt(), $now),
+            'daysWaiting' => CalendarDays::between($request->getRequestedAt(), $now),
             'thresholdDays' => $company->getApprovalEscalationDays(),
         ];
 
@@ -132,18 +133,5 @@ final readonly class ApprovalEscalationCheckHandler
 
         $request->markEscalationNotified($now);
         $this->entityManager->flush();
-    }
-
-    /**
-     * Calendar-day difference, timezone-agnostic — see
-     * EntitlementExpiryCheckHandler for rationale.
-     */
-    private function daysBetweenDates(\DateTimeImmutable $from, \DateTimeImmutable $to): int
-    {
-        $utc = new \DateTimeZone('UTC');
-        $fromUtc = new \DateTimeImmutable($from->format('Y-m-d'), $utc);
-        $toUtc = new \DateTimeImmutable($to->format('Y-m-d'), $utc);
-
-        return (int) $fromUtc->diff($toUtc)->days;
     }
 }
