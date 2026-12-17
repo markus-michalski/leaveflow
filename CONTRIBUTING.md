@@ -105,7 +105,7 @@ make smoke         # Container, Twig, translation and mapping lint
 
 All checks must pass before opening a PR.
 
-`make audit` and the matching CI step fail when `composer audit --locked` reports a package in `composer.lock`. The fix is a dependency update; a justified exception goes into `config.audit.ignore` in `composer.json`, with the reason in the commit message. Abandoned packages are only reported.
+`make audit` and the matching CI step fail when `composer audit --locked` exits with an error for a package in `composer.lock`. The fix is a dependency update; a justified exception goes into `config.audit.ignore` in `composer.json`, with the reason in the commit message. Abandoned packages are listed in the output but do not fail the check.
 
 ### 6. Commit with Conventional Commits
 
