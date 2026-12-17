@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace App\Application\Notification\Slack;
 
+use App\Application\Calendar\BlackoutPeriodViolationException;
 use App\Application\Input\InputValue;
+use App\Application\Leave\BackdatedLeaveRequestException;
 use App\Application\Leave\InsufficientLeaveBalanceException;
 use App\Application\Leave\LeaveRequestService;
 use App\Domain\Enum\LeaveDayType;
@@ -92,6 +94,10 @@ final readonly class SlackLeaveRequestSubmissionHandler
             $this->leaveRequestService->create($employee, $absenceType, $startDate, $endDate, LeaveDayType::FullDay);
         } catch (InsufficientLeaveBalanceException) {
             return $this->error('start_date', 'slack.interactive.insufficient_balance', $locale);
+        } catch (BackdatedLeaveRequestException) {
+            return $this->error('start_date', 'my.leave_requests.preview.backdated', $locale);
+        } catch (BlackoutPeriodViolationException) {
+            return $this->error('start_date', 'my.leave_requests.preview.blackout_period', $locale);
         } catch (\InvalidArgumentException $e) {
             return ['response_action' => 'errors', 'errors' => ['start_date' => $e->getMessage()]];
         }

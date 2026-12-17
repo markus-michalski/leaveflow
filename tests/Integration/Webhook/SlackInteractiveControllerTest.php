@@ -16,6 +16,7 @@ namespace App\Tests\Integration\Webhook;
 use App\Application\Notification\Slack\SlackNotifierInterface;
 use App\Application\Security\EncryptionServiceInterface;
 use App\Domain\Entity\AbsenceType;
+use App\Domain\Entity\BlackoutPeriod;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Department;
 use App\Domain\Entity\Employee;
@@ -615,6 +616,10 @@ final class SlackInteractiveControllerTest extends WebTestCase
             ['absence_type' => 'urlaub', 'start_date' => 'garbage', 'end_date' => '2099-08-04'],
             ['start_date' => 'Ungültiges Datumsformat.'],
         ];
+        yield 'start in the past' => [
+            ['absence_type' => 'urlaub', 'start_date' => '2000-01-03', 'end_date' => '2000-01-04'],
+            ['start_date' => 'Anträge können nicht rückwirkend gestellt werden. Bitte wähle ein Startdatum ab heute.'],
+        ];
         yield 'more days than the entitlement' => [
             ['absence_type' => 'urlaub', 'start_date' => '2099-09-01', 'end_date' => '2099-10-30'],
             ['start_date' => 'Nicht genügend Urlaubstage verfügbar.'],
@@ -639,6 +644,30 @@ final class SlackInteractiveControllerTest extends WebTestCase
 
         self::assertSame(
             ['response_action' => 'errors', 'errors' => $expectedErrors],
+            json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR),
+        );
+    }
+
+    #[Test]
+    public function modalSubmissionInsideABlackoutPeriodIsRejectedOnTheStartDate(): void
+    {
+        $this->em->persist(new BlackoutPeriod(
+            company: $this->company,
+            startDate: new \DateTimeImmutable('2099-09-20'),
+            endDate: new \DateTimeImmutable('2099-09-25'),
+            reason: 'Inventur',
+            now: new \DateTimeImmutable('2099-01-01 09:00:00'),
+        ));
+        $this->em->flush();
+
+        $this->postModal([
+            'absence_type' => ['value' => ['selected_option' => ['value' => (string) $this->urlaub->getId()]]],
+            'start_date' => ['value' => ['selected_date' => '2099-09-21']],
+            'end_date' => ['value' => ['selected_date' => '2099-09-22']],
+        ]);
+
+        self::assertSame(
+            ['response_action' => 'errors', 'errors' => ['start_date' => 'Im gewählten Zeitraum liegt eine Sperrfrist. Bitte wähle ein anderes Datum.']],
             json_decode((string) $this->client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR),
         );
     }

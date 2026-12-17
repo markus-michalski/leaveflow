@@ -17,17 +17,20 @@ use App\DataFixtures\AppFixtures;
 use App\Domain\Entity\AbsenceType;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
+use App\Domain\Entity\LeaveEntitlement;
 use App\Domain\Entity\LeaveRequest;
 use App\Domain\Entity\Location;
 use App\Domain\Entity\User;
 use App\Domain\Enum\LeaveDayStatus;
 use App\Domain\Enum\LeaveDayType;
+use App\Domain\Enum\LeaveEntitlementType;
 use App\Domain\Enum\UserRole;
 use App\Domain\Enum\Weekday;
 use App\Domain\ValueObject\LeaveBreakdown;
 use App\Domain\ValueObject\LeaveDay;
 use App\Domain\ValueObject\WorkSchedule;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -380,6 +383,73 @@ final class AdminEmployeeControllerTest extends WebTestCase
         $left = $this->em->find(Employee::class, $id);
         self::assertNotNull($left);
         self::assertSame('2026-06-30', $left->getLeftAt()?->format('Y-m-d'));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function exitHandlings(): iterable
+    {
+        yield 'pay out' => ['pay_out', 'Abgeltung manuell'];
+        yield 'mandatory consumption' => ['mandatory_consumption', 'vor dem Austrittsdatum genommen'];
+        yield 'release from work' => ['freistellung', 'als Freistellung einbuchen'];
+    }
+
+    #[Test]
+    #[DataProvider('exitHandlings')]
+    public function exitWithRemainingLeaveWarnsWithTheHoursAndTheHandlingNote(string $handling, string $expectedNote): void
+    {
+        [$employee] = $this->seedEmployeeWithoutRequests();
+        $this->em->persist(new LeaveEntitlement($employee, 2026, LeaveEntitlementType::Regular, 240.0));
+        $this->em->flush();
+        $id = $employee->getId();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/employees/'.$id.'/exit');
+        $form = $crawler->filter('main form')->form();
+        $formName = $form->getName();
+        $this->client->submit($form, [
+            $formName.'[exitDate]' => '2026-06-30',
+            $formName.'[exitLeaveHandling]' => $handling,
+        ]);
+
+        self::assertResponseRedirects('/admin/employees');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Verbleibende Stunden');
+        self::assertSelectorTextContains('body', $expectedNote);
+    }
+
+    #[Test]
+    public function exitOfAnEmployeeOfAnotherCompanyIsNotFound(): void
+    {
+        $other = new Company('Other GmbH', 30);
+        $this->em->persist($other);
+        $location = new Location($other, 'HQ', 'DE', 'DE-BY', 'München');
+        $this->em->persist($location);
+        $foreign = new Employee($other, 'Frieda Fremd', 'EMP-X', $location, WorkSchedule::standardFullTime(), new \DateTimeImmutable('2024-01-01'));
+        $this->em->persist($foreign);
+        $this->em->flush();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/employees/'.$foreign->getId().'/exit');
+
+        self::assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND);
+    }
+
+    #[Test]
+    public function editShowsTheProRataHintForSomeoneWhoJoinedThisYear(): void
+    {
+        [$employee] = $this->seedEmployeeWithoutRequests();
+        $joined = new \DateTimeImmutable('first day of october this year');
+        $employee->updateJoinedAt($joined);
+        $this->em->flush();
+
+        $this->loginAs('admin@leaveflow.test');
+        $this->client->request('GET', '/admin/employees/'.$employee->getId().'/edit');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('body', 'Zwölftelregel');
+        self::assertSelectorTextContains('body', $joined->format('d.m.Y'));
     }
 
     #[Test]

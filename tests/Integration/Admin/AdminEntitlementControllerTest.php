@@ -104,6 +104,29 @@ final class AdminEntitlementControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function submittingTheUnchangedExpiryWritesNothingAndSaysSo(): void
+    {
+        $entitlement = $this->createEntitlement(2024, LeaveEntitlementType::Carryover, 40.0, new \DateTimeImmutable('2025-03-31'));
+        $this->em->flush();
+        $id = $entitlement->getId();
+        $historyBefore = $this->em->getRepository(LeaveEntitlementAuditEntry::class)->count([]);
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/admin/entitlements/'.$id.'/expires');
+        $form = $crawler->filter('form[data-testid="admin-entitlement-expiry-form"]')->form();
+        $this->client->submit($form, [
+            $form->getName().'[expiresAt]' => '31.03.2025',
+            $form->getName().'[reason]' => 'Keine Änderung nötig, nur geprüft',
+        ]);
+
+        self::assertResponseRedirects('/admin/entitlements');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('[role="alert"]', 'nichts geändert');
+        $this->em->clear();
+        self::assertSame($historyBefore, $this->em->getRepository(LeaveEntitlementAuditEntry::class)->count([]));
+    }
+
+    #[Test]
     public function adminClearsExpiresAt(): void
     {
         $entitlement = $this->createEntitlement(
