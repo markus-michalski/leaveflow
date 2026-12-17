@@ -29,6 +29,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\RouterInterface;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
+use Symfony\Component\Security\Core\Exception\BadCredentialsException;
 
 #[CoversClass(LdapAuthenticator::class)]
 class LdapAuthenticatorTest extends TestCase
@@ -84,6 +85,41 @@ class LdapAuthenticatorTest extends TestCase
         $request->attributes->set('_route', 'app_login');
 
         $this->expectException(AuthenticationException::class);
+
+        $this->authenticator->authenticate($request);
+    }
+
+    #[Test]
+    public function rejectsEmptyPasswordBeforeAnyLdapAccess(): void
+    {
+        $this->companyRepo->expects($this->never())->method('findOneBy');
+        $this->encryption->expects($this->never())->method('tryDecrypt');
+
+        $request = Request::create('/login', 'POST', [
+            '_username' => 'user@example.com',
+            '_password' => '',
+            '_csrf_token' => 'csrf-token',
+        ]);
+        $request->attributes->set('_route', 'app_login');
+
+        $this->expectException(BadCredentialsException::class);
+
+        $this->authenticator->authenticate($request);
+    }
+
+    #[Test]
+    public function doesNotTrimPasswordWhenCheckingForEmpty(): void
+    {
+        $this->companyRepo->expects($this->once())->method('findOneBy')->willReturn(null);
+
+        $request = Request::create('/login', 'POST', [
+            '_username' => 'user@example.com',
+            '_password' => ' ',
+            '_csrf_token' => 'csrf-token',
+        ]);
+        $request->attributes->set('_route', 'app_login');
+
+        $this->expectException(BadCredentialsException::class);
 
         $this->authenticator->authenticate($request);
     }

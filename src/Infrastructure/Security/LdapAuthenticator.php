@@ -76,6 +76,10 @@ final class LdapAuthenticator extends AbstractAuthenticator
         $password = $request->request->getString('_password');
         $csrfToken = $request->request->getString('_csrf_token');
 
+        if ('' === $password) {
+            throw new BadCredentialsException();
+        }
+
         $company = $this->companyRepository->findOneBy([]);
         if (null === $company) {
             throw new BadCredentialsException();
