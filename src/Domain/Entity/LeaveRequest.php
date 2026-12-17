@@ -43,6 +43,12 @@ use Doctrine\ORM\Mapping as ORM;
  */
 #[ORM\Entity(repositoryClass: LeaveRequestRepository::class)]
 #[ORM\Table(name: 'leave_requests')]
+// Calendars and absence lists filter on status plus an overlapping date range.
+// end_date comes before start_date because `end_date >= range start` is the
+// selective side: most rows lie in the past. The employee views put the
+// employee in front.
+#[ORM\Index(name: 'idx_leave_requests_status_dates', columns: ['status', 'end_date', 'start_date'])]
+#[ORM\Index(name: 'idx_leave_requests_employee_status_start', columns: ['employee_id', 'status', 'start_date'])]
 class LeaveRequest
 {
     #[ORM\Id]
