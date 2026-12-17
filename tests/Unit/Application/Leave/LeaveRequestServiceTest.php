@@ -34,9 +34,12 @@ use App\Domain\Entity\Employee;
 use App\Domain\Entity\LeaveEntitlement;
 use App\Domain\Entity\LeaveRequest;
 use App\Domain\Entity\Location;
+use App\Domain\Entity\User;
 use App\Domain\Enum\LeaveDayType;
 use App\Domain\Enum\LeaveEntitlementType;
 use App\Domain\Enum\LeaveRequestStatus;
+use App\Domain\Enum\NotificationType;
+use App\Domain\Enum\UserRole;
 use App\Domain\Repository\BlackoutPeriodRepository;
 use App\Domain\Repository\CompanyHolidayRepository;
 use App\Domain\Repository\HolidayOverrideRepository;
@@ -225,6 +228,46 @@ final class LeaveRequestServiceTest extends TestCase
         self::assertSame($this->employee, $request->getEmployee());
         self::assertSame($this->urlaub, $request->getAbsenceType());
         self::assertSame(LeaveDayType::FullDay, $request->getDayType());
+    }
+
+    #[Test]
+    public function createAnnouncesTheRequestToTheApproverWithTheKeysTheMailTemplatesUse(): void
+    {
+        $this->overrideRepository->method('findByEmployeeAndYear')->willReturn([]);
+        $this->companyHolidayRepository->method('findByCompanyAndYear')->willReturn([]);
+        $this->stubAmpleBalance();
+
+        $approverUser = new User($this->acme, 'lead@acme.test', UserRole::Manager);
+        $approver = new Employee(
+            company: $this->acme,
+            fullName: 'Max Lead',
+            employeeNumber: 'EMP-0002',
+            location: new Location($this->acme, 'HQ2', 'DE', 'DE-BE', 'Berlin'),
+            workSchedule: WorkSchedule::standardFullTime(),
+            joinedAt: new \DateTimeImmutable('2020-01-01'),
+        );
+        $approver->linkUser($approverUser);
+        $this->approverResolver->method('resolve')->willReturn($approver);
+
+        $this->notificationDispatcher->expects(self::once())->method('dispatch')->with(
+            NotificationType::ApprovalRequested,
+            $approverUser,
+            [
+                'employeeName' => 'Jane Doe',
+                'absenceTypeName' => 'Urlaub',
+                'startDate' => '03.02.2025',
+                'endDate' => '07.02.2025',
+            ],
+            LeaveRequest::class,
+        );
+
+        $this->buildService()->create(
+            $this->employee,
+            $this->urlaub,
+            new \DateTimeImmutable('2025-02-03'),
+            new \DateTimeImmutable('2025-02-07'),
+            LeaveDayType::FullDay,
+        );
     }
 
     #[Test]
