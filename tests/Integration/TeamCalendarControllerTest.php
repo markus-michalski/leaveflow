@@ -26,6 +26,7 @@ use App\Domain\Enum\LeaveDayType;
 use App\Domain\Enum\LeaveRequestStatus;
 use App\Domain\Enum\UserRole;
 use App\Domain\ValueObject\WorkSchedule;
+use App\Tests\Support\NestedArrayAccess;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -34,6 +35,8 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 final class TeamCalendarControllerTest extends WebTestCase
 {
+    use NestedArrayAccess;
+
     private KernelBrowser $client;
     private EntityManagerInterface $em;
     private Company $company;
@@ -91,7 +94,7 @@ final class TeamCalendarControllerTest extends WebTestCase
         $payload = json_decode((string) $this->client->getResponse()->getContent(), true);
         self::assertIsArray($payload);
 
-        $titles = array_map(static fn (array $e): string => $e['title'], $payload);
+        $titles = array_map(static fn (int|string $i): string => self::stringAt($payload, $i, 'title'), array_keys($payload));
         self::assertContains('Alice — Urlaub', $titles, 'June leave should appear');
         self::assertNotContains('Bob — Urlaub', $titles, 'July leave should NOT appear in June range');
     }
@@ -143,7 +146,7 @@ final class TeamCalendarControllerTest extends WebTestCase
 
         $payload = json_decode((string) $this->client->getResponse()->getContent(), true);
         self::assertIsArray($payload);
-        $titles = array_map(static fn (array $e): string => $e['title'], $payload);
+        $titles = array_map(static fn (int|string $i): string => self::stringAt($payload, $i, 'title'), array_keys($payload));
         self::assertContains('Charlie — Urlaub', $titles);
         self::assertNotContains('Alice — Urlaub', $titles, 'Engineering leave must not leak into Sales filter');
     }
@@ -169,11 +172,10 @@ final class TeamCalendarControllerTest extends WebTestCase
 
         $payload = json_decode((string) $this->client->getResponse()->getContent(), true);
         self::assertIsArray($payload);
-        $blackoutEvents = array_filter($payload, static fn (array $e): bool => 'background' === ($e['display'] ?? null));
+        $blackoutEvents = array_values(array_filter($payload, static fn (mixed $e): bool => \is_array($e) && 'background' === ($e['display'] ?? null)));
         self::assertCount(1, $blackoutEvents);
-        $first = array_values($blackoutEvents)[0];
-        self::assertSame('Werksferien', $first['title']);
-        self::assertSame('blackout', $first['extendedProps']['kind']);
+        self::assertSame('Werksferien', self::valueAt($blackoutEvents, 0, 'title'));
+        self::assertSame('blackout', self::valueAt($blackoutEvents, 0, 'extendedProps', 'kind'));
     }
 
     private function seed(): void

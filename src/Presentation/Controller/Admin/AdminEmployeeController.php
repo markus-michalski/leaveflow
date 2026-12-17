@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace App\Presentation\Controller\Admin;
 
 use App\Application\Employee\EmployeeExitService;
+use App\Application\Input\InputValue;
 use App\Domain\Calculator\ProRataEntitlementCalculator;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Department;
@@ -85,7 +86,7 @@ final class AdminEmployeeController extends AbstractController
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            $employeeNumber = trim((string) $form->get('employeeNumber')->getData());
+            $employeeNumber = trim(InputValue::string($form->get('employeeNumber')->getData()));
 
             if (null !== $this->employeeRepository->findOneByEmployeeNumber($company, $employeeNumber)) {
                 $form->get('employeeNumber')->addError(new \Symfony\Component\Form\FormError(
@@ -95,7 +96,7 @@ final class AdminEmployeeController extends AbstractController
                 try {
                     $employee = new Employee(
                         $company,
-                        (string) $form->get('fullName')->getData(),
+                        InputValue::string($form->get('fullName')->getData()),
                         $employeeNumber,
                         $this->requireLocation($form),
                         $this->buildSchedule($form),
@@ -144,7 +145,7 @@ final class AdminEmployeeController extends AbstractController
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            $newNumber = trim((string) $form->get('employeeNumber')->getData());
+            $newNumber = trim(InputValue::string($form->get('employeeNumber')->getData()));
             $collision = $this->employeeRepository->findOneByEmployeeNumber($company, $newNumber);
 
             if (null !== $collision && $collision !== $employee) {
@@ -153,7 +154,7 @@ final class AdminEmployeeController extends AbstractController
                 ));
             } else {
                 try {
-                    $employee->rename((string) $form->get('fullName')->getData());
+                    $employee->rename(InputValue::string($form->get('fullName')->getData()));
                     $employee->reassignLocation($this->requireLocation($form));
                     $employee->updateSchedule($this->buildSchedule($form));
                     $employee->updateJoinedAt($this->requireDate($form, 'joinedAt'));
@@ -411,7 +412,7 @@ final class AdminEmployeeController extends AbstractController
     }
 
     /**
-     * @param FormInterface<mixed> $form
+     * @param FormInterface<Employee|null> $form
      */
     private function requireLocation(FormInterface $form): Location
     {
@@ -424,7 +425,7 @@ final class AdminEmployeeController extends AbstractController
     }
 
     /**
-     * @param FormInterface<mixed> $form
+     * @param FormInterface<Employee|null> $form
      */
     private function optionalUser(FormInterface $form): ?User
     {
@@ -434,7 +435,7 @@ final class AdminEmployeeController extends AbstractController
     }
 
     /**
-     * @param FormInterface<mixed> $form
+     * @param FormInterface<Employee|null> $form
      */
     private function optionalDepartment(FormInterface $form): ?Department
     {
@@ -444,7 +445,7 @@ final class AdminEmployeeController extends AbstractController
     }
 
     /**
-     * @param FormInterface<mixed> $form
+     * @param FormInterface<Employee|null> $form
      */
     private function requireDate(FormInterface $form, string $field): \DateTimeImmutable
     {
@@ -466,7 +467,7 @@ final class AdminEmployeeController extends AbstractController
     }
 
     /**
-     * @param FormInterface<mixed> $form
+     * @param FormInterface<Employee|null> $form
      */
     private function optionalDate(FormInterface $form, string $field): ?\DateTimeImmutable
     {
@@ -479,12 +480,12 @@ final class AdminEmployeeController extends AbstractController
     }
 
     /**
-     * @param FormInterface<mixed> $form
+     * @param FormInterface<Employee|null> $form
      */
     private function buildSchedule(FormInterface $form): WorkSchedule
     {
-        $weeklyHours = (float) $form->get('weeklyHours')->getData();
-        $mode = (string) $form->get('distributionMode')->getData();
+        $weeklyHours = InputValue::float($form->get('weeklyHours')->getData());
+        $mode = InputValue::string($form->get('distributionMode')->getData());
 
         if (\App\Presentation\Form\EmployeeType::MODE_MANUAL === $mode) {
             $hoursPerDay = [];
@@ -493,7 +494,7 @@ final class AdminEmployeeController extends AbstractController
                 if (null === $value) {
                     continue;
                 }
-                $hours = (float) $value;
+                $hours = InputValue::float($value);
                 if ($hours <= 0.0) {
                     continue;
                 }
@@ -510,14 +511,14 @@ final class AdminEmployeeController extends AbstractController
 
         $days = [];
         foreach ($dayValues as $value) {
-            $days[] = Weekday::from((int) $value);
+            $days[] = Weekday::from(InputValue::int($value));
         }
 
         return WorkSchedule::autoDistribute($weeklyHours, $days);
     }
 
     /**
-     * @param FormInterface<mixed> $form
+     * @param FormInterface<Employee|null> $form
      */
     private function prefillForm(FormInterface $form, Employee $employee): void
     {

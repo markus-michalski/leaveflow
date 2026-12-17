@@ -14,7 +14,7 @@ Modern open-source leave management for SMBs, built with Symfony 7.4.
 - **Calendar:** FullCalendar.js via Stimulus controller
 - **i18n:** German + English from day one
 - **Testing:** PHPUnit 11 (unit + integration) + Symfony Panther (E2E, headless Chrome)
-- **Static Analysis:** PHPStan Level 8, PHP-CS-Fixer, Deptrac (architecture boundaries)
+- **Static Analysis:** PHPStan Level 9, PHP-CS-Fixer, Deptrac (architecture boundaries)
 - **Observability:** Monolog with structured logs
 
 ---
@@ -101,7 +101,7 @@ Modern open-source leave management for SMBs, built with Symfony 7.4.
 A phase is **done** only when:
 1. New services have unit tests (service-layer coverage ≥ 80%)
 2. Happy path + critical edge cases covered in E2E (Panther)
-3. PHPStan Level 8 green
+3. PHPStan Level 9 green
 4. CI fully green on feature branch
 5. PR merged with all checks passing (no direct push to `main`)
 

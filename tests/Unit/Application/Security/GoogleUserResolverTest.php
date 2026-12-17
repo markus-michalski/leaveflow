@@ -118,6 +118,16 @@ final class GoogleUserResolverTest extends TestCase
     }
 
     #[Test]
+    public function throwsWhenGoogleProfileHasNoAccountId(): void
+    {
+        $this->withEnabledCompany();
+
+        $this->expectException(CustomUserMessageAuthenticationException::class);
+        $this->expectExceptionMessage('google_missing_account_id');
+        $this->makeResolver()->resolve($this->makeGoogleUser('', 'no-id@acme.com'));
+    }
+
+    #[Test]
     public function throwsWhenGoogleOAuthDisabledForCompany(): void
     {
         $disabledCompany = new Company('No-Google GmbH'); // googleOAuthEnabled defaults false

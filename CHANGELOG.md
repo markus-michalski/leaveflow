@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - All Symfony components on the 8.2 release line (8.2.2); scheb/2fa 8.10.0, Guzzle 8.8.1 and further dependencies on current patch versions. Dependabot keeps Symfony on the pinned line (#232)
+- CI runs `composer audit` and smoke tests (container, Twig, translations, Doctrine mapping); PHPStan now checks level 9. New `make audit` and `make smoke` targets, both part of `make ci` (#233)
 
 ### Deprecated
 - Nothing yet
@@ -20,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- Nothing yet
+- Google login rejects a profile without an account ID instead of looking up an account by an empty ID (#233)
 
 ### Security
 - Nothing yet

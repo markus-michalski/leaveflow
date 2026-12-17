@@ -59,6 +59,9 @@ final class GoogleUserResolver
         }
 
         $externalId = $googleUser->getId();
+        if (!\is_string($externalId) || '' === $externalId) {
+            throw new CustomUserMessageAuthenticationException('google_missing_account_id');
+        }
         $email = strtolower(trim((string) $googleUser->getEmail()));
 
         $user = $this->userRepository->findByIdp(AuthSource::Google, $externalId);

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Application\Validator;
 
+use App\Application\Input\InputValue;
 use Symfony\Component\Validator\Constraint;
 use Symfony\Component\Validator\ConstraintValidator;
 use Symfony\Component\Validator\Exception\UnexpectedTypeException;
@@ -29,7 +30,7 @@ final class ValidLdapFilterValidator extends ConstraintValidator
             return;
         }
 
-        $filter = (string) $value;
+        $filter = InputValue::string($value);
 
         if (str_contains($filter, "\x00") || str_contains($filter, "\n") || str_contains($filter, "\r") || str_contains($filter, '*')) {
             $this->context->buildViolation(ValidLdapFilter::MSG_ILLEGAL_CHARS)->addViolation();

@@ -96,6 +96,7 @@ class LeaveEntitlementRepository extends ServiceEntityRepository
      */
     public function findAvailableYears(Company $company): array
     {
+        /** @var list<array{year: int|string}> $rows */
         $rows = $this->createQueryBuilder('e')
             ->select('DISTINCT e.year')
             ->join('e.employee', 'emp')
@@ -105,7 +106,7 @@ class LeaveEntitlementRepository extends ServiceEntityRepository
             ->getQuery()
             ->getScalarResult();
 
-        return array_values(array_map(static fn (array $row): int => (int) $row['year'], $rows));
+        return array_map(static fn (array $row): int => (int) $row['year'], $rows);
     }
 
     /**

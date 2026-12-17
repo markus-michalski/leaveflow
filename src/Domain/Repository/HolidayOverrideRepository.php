@@ -98,7 +98,9 @@ class HolidayOverrideRepository extends ServiceEntityRepository
                 ->setParameter('location', $location);
         }
 
-        return $qb->getQuery()->getOneOrNullResult();
+        $result = $qb->getQuery()->getOneOrNullResult();
+
+        return $result instanceof HolidayOverride ? $result : null;
     }
 
     /**

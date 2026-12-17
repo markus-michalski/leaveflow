@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Application\Notification\Slack;
 
+use App\Application\Input\InputValue;
 use Psr\Log\LoggerInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
@@ -53,7 +54,7 @@ final readonly class SlackNotifier implements SlackNotifierInterface
                 return null;
             }
 
-            return (string) ($data['ts'] ?? '');
+            return InputValue::string($data['ts'] ?? null);
         } catch (\Throwable $e) {
             $this->logger->error('Slack postMessage exception', ['error' => $e->getMessage()]);
 
@@ -104,7 +105,7 @@ final readonly class SlackNotifier implements SlackNotifierInterface
             /** @var array<string, mixed> $channel */
             $channel = $data['channel'] ?? [];
 
-            return (string) ($channel['id'] ?? '');
+            return InputValue::string($channel['id'] ?? null);
         } catch (\Throwable $e) {
             $this->logger->error('Slack openDm exception', ['error' => $e->getMessage()]);
 

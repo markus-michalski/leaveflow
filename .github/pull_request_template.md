@@ -23,9 +23,11 @@
 ### Quality Gates (all must pass)
 
 - [ ] `make test` — PHPUnit green
-- [ ] `make stan` — PHPStan Level 8 clean
+- [ ] `make stan` — PHPStan Level 9 clean
 - [ ] `make cs` — PHP-CS-Fixer reports no violations
 - [ ] `make deptrac` — no layer dependency violations
+- [ ] `make audit` — no known advisories in `composer.lock`
+- [ ] `make smoke` — container, Twig, translations and mapping lint clean
 
 ### Documentation
 
@@ -36,10 +38,11 @@
 
 **Automated CI checks (run automatically):**
 - PHPUnit (unit + integration)
-- PHPStan Level 8
+- PHPStan Level 9
+- composer audit
 - PHP-CS-Fixer
 - Deptrac layer check
-- Symfony smoke tests (lint:container, doctrine:schema:validate)
+- Symfony smoke tests (lint:container, lint:twig, lint:translations, doctrine:schema:validate)
 
 **Manual testing performed:**
 <!-- Describe what you tested manually, if applicable. -->

@@ -11,7 +11,7 @@
 #   make cs         — run PHP-CS-Fixer (dry-run)
 #   make cs-fix     — run PHP-CS-Fixer (apply fixes)
 #   make deptrac    — check architecture boundaries
-#   make ci         — full CI pipeline locally (stan + cs + test + deptrac)
+#   make ci         — full CI pipeline locally (audit + stan + cs + test + deptrac + smoke)
 #   make shell      — open a bash shell inside the app container
 #
 # Container detection: when run inside a container (/.dockerenv or /run/.containerenv),
@@ -85,7 +85,7 @@ test-coverage: ## Run tests with Pcov coverage
 	$(EXEC) bin/phpunit --coverage-text --coverage-clover=coverage.xml
 
 .PHONY: stan
-stan: ## Run PHPStan (Level 8)
+stan: ## Run PHPStan (Level 9)
 	$(EXEC) vendor/bin/phpstan analyse --memory-limit=1G
 
 .PHONY: cs
@@ -100,8 +100,19 @@ cs-fix: ## PHP-CS-Fixer apply fixes
 deptrac: ## Deptrac architecture check
 	$(EXEC) vendor/bin/deptrac analyse --no-progress
 
+.PHONY: audit
+audit: ## composer audit against the lock file
+	$(EXEC) composer audit --locked
+
+.PHONY: smoke
+smoke: ## Smoke tests: container, Twig, translations, Doctrine mapping
+	$(EXEC) bin/console lint:container
+	$(EXEC) bin/console lint:twig templates/ --env=prod
+	$(EXEC) bin/console lint:translations
+	$(EXEC) bin/console doctrine:schema:validate --skip-sync
+
 .PHONY: ci
-ci: stan cs test deptrac ## Full CI pipeline (stan + cs + test + deptrac)
+ci: audit stan cs test deptrac smoke ## Full CI pipeline (audit + stan + cs + test + deptrac + smoke)
 	@echo "✓ CI pipeline passed"
 
 .PHONY: install-hooks

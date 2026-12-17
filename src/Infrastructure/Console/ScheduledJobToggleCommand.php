@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Console;
 
+use App\Application\Input\InputValue;
 use App\Application\Scheduler\ScheduledJobConfigManagerInterface;
 use App\Domain\Repository\ScheduledJobConfigRepository;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -66,12 +67,12 @@ final class ScheduledJobToggleCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
-        $action = (string) $input->getArgument('action');
+        $action = InputValue::string($input->getArgument('action'));
 
         return match ($action) {
             'list' => $this->list($io),
-            'on' => $this->toggle($io, (string) $input->getArgument('name'), enabled: true),
-            'off' => $this->toggle($io, (string) $input->getArgument('name'), enabled: false),
+            'on' => $this->toggle($io, InputValue::string($input->getArgument('name')), enabled: true),
+            'off' => $this->toggle($io, InputValue::string($input->getArgument('name')), enabled: false),
             default => $this->unknownAction($io, $action),
         };
     }

@@ -15,6 +15,7 @@ namespace App\Infrastructure\Console;
 
 use App\Application\Entitlement\YearTransitionService;
 use App\Application\Entitlement\YearTransitionStatus;
+use App\Application\Input\InputValue;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -68,7 +69,7 @@ final class YearTransitionCommand extends Command
         if (null === $sourceYear) {
             $sourceYear = (int) (new \DateTimeImmutable())->format('Y') - 1;
         } else {
-            $sourceYear = (int) $sourceYear;
+            $sourceYear = InputValue::int($sourceYear);
         }
 
         $dryRun = (bool) $input->getOption('dry-run');
