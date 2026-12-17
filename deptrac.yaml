@@ -11,7 +11,8 @@
 #
 # Third-party layers:
 #   EntityManager   — the Doctrine unit of work: EntityManager(Interface),
-#                     ObjectManager, ManagerRegistry. Writes and transaction
+#                     UnitOfWork, DBAL Connection, ObjectManager,
+#                     ManagerRegistry. Writes and transaction
 #                     boundaries go through Application services, so
 #                     Presentation must not depend on it.
 #   Doctrine        — every other Doctrine class: mapping attributes,
@@ -64,7 +65,7 @@ parameters:
         - name: EntityManager
           collectors:
               - type: classLike
-                value: ^Doctrine\\(ORM\\(EntityManager|EntityManagerInterface|Decorator\\EntityManagerDecorator)|Persistence\\(ObjectManager|ManagerRegistry|AbstractManagerRegistry)|Bundle\\DoctrineBundle\\Registry)$
+                value: ^Doctrine\\(ORM\\(EntityManager|EntityManagerInterface|Decorator\\EntityManagerDecorator|UnitOfWork)|DBAL\\Connection|Persistence\\(ObjectManager|ManagerRegistry|AbstractManagerRegistry)|Bundle\\DoctrineBundle\\Registry)$
 
         - name: Doctrine
           collectors:

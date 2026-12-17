@@ -38,7 +38,8 @@ final readonly class CompanyHolidayAdminService
     }
 
     /**
-     * Writes the changes made to an existing company holiday.
+     * Flushes the unit of work after the caller changed the company holiday through its
+     * domain methods; anything else pending is written in the same flush.
      */
     public function save(CompanyHoliday $holiday): void
     {

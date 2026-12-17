@@ -46,8 +46,9 @@ final readonly class UserAdminService
     }
 
     /**
-     * Writes the changes made to an existing account (profile edit,
-     * activation toggle, 2FA reset).
+     * Flushes the unit of work after the caller changed the account through
+     * its domain methods (profile edit, activation toggle, 2FA reset);
+     * anything else pending is written in the same flush.
      */
     public function save(User $user): void
     {

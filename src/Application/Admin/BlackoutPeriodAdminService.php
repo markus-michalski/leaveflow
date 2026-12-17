@@ -38,7 +38,8 @@ final readonly class BlackoutPeriodAdminService
     }
 
     /**
-     * Writes the changes made to an existing blackout period.
+     * Flushes the unit of work after the caller changed the blackout period through its
+     * domain methods; anything else pending is written in the same flush.
      */
     public function save(BlackoutPeriod $period): void
     {

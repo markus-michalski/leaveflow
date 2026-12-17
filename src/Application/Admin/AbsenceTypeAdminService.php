@@ -38,7 +38,8 @@ final readonly class AbsenceTypeAdminService
     }
 
     /**
-     * Writes the changes made to an existing absence type.
+     * Flushes the unit of work after the caller changed the absence type through its
+     * domain methods; anything else pending is written in the same flush.
      */
     public function save(AbsenceType $absenceType): void
     {

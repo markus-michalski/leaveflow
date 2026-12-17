@@ -38,7 +38,8 @@ final readonly class DepartmentAdminService
     }
 
     /**
-     * Writes the changes made to an existing department.
+     * Flushes the unit of work after the caller changed the department through its
+     * domain methods; anything else pending is written in the same flush.
      */
     public function save(Department $department): void
     {

@@ -38,7 +38,8 @@ final readonly class LocationAdminService
     }
 
     /**
-     * Writes the changes made to an existing location.
+     * Flushes the unit of work after the caller changed the location through its
+     * domain methods; anything else pending is written in the same flush.
      */
     public function save(Location $location): void
     {

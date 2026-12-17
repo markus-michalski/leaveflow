@@ -31,7 +31,8 @@ final readonly class CompanySettingsService
     }
 
     /**
-     * Writes the changes made to the company.
+     * Flushes the unit of work after the caller changed the company through its
+     * domain methods; anything else pending is written in the same flush.
      */
     public function save(Company $company): void
     {

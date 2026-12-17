@@ -40,7 +40,8 @@ final readonly class EmployeeAdminService
     }
 
     /**
-     * Writes the changes made to an existing employee.
+     * Flushes the unit of work after the caller changed the employee through its
+     * domain methods; anything else pending is written in the same flush.
      */
     public function save(Employee $employee): void
     {

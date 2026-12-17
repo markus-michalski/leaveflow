@@ -87,8 +87,9 @@ final readonly class AdminTypeChangeService
         // 2. Flip the type.
         $request->changeAbsenceType($newType);
 
-        // 3. Consume against the new type — throws on overdraft, caller must
-        //    not flush to undo the in-memory changes from steps 1-2.
+        // 3. Consume against the new type — throws on overdraft, and nothing
+        //    is flushed then, so the in-memory changes from steps 1-2 never
+        //    reach the database.
         $this->booker->consume($request);
 
         // 4. Audit trail.
