@@ -132,6 +132,196 @@ final class ApiEmployeeControllerTest extends WebTestCase
         self::assertTrue($user->isActive());
     }
 
+    #[Test]
+    public function listReturnsTheEmployeesOfTheTokensCompany(): void
+    {
+        [$employeeId, , $rawToken] = $this->seedEmployeeWithToken();
+        $this->seedForeignEmployee();
+
+        $data = $this->api('GET', '/api/v1/employees', $rawToken);
+
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $data);
+        self::assertIsArray($data[0]);
+        self::assertSame($employeeId, $data[0]['id']);
+        self::assertSame('EMP-EXIT-001', $data[0]['employeeNumber']);
+    }
+
+    #[Test]
+    public function showReturnsOneEmployee(): void
+    {
+        [$employeeId, $userId, $rawToken] = $this->seedEmployeeWithToken();
+
+        $data = $this->api('GET', '/api/v1/employees/'.$employeeId, $rawToken);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('Erik Exit', $data['name']);
+        self::assertSame('leaver@leaveflow.test', $data['email']);
+        self::assertSame($userId, $data['userId']);
+        self::assertNull($data['leftAt']);
+    }
+
+    #[Test]
+    public function showOfAnotherCompanysEmployeeIsNotFound(): void
+    {
+        [, , $rawToken] = $this->seedEmployeeWithToken();
+        $foreignId = $this->seedForeignEmployee();
+
+        $this->api('GET', '/api/v1/employees/'.$foreignId, $rawToken);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND);
+    }
+
+    #[Test]
+    public function showOfAnUnknownEmployeeIsNotFound(): void
+    {
+        [, , $rawToken] = $this->seedEmployeeWithToken();
+
+        $this->api('GET', '/api/v1/employees/999999', $rawToken);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND);
+    }
+
+    #[Test]
+    public function requestWithoutTokenIsUnauthorized(): void
+    {
+        $this->seedEmployeeWithToken();
+
+        $this->client->request('GET', '/api/v1/employees');
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNAUTHORIZED);
+    }
+
+    #[Test]
+    public function createAddsAnEmployeeWithAUserAccount(): void
+    {
+        [$employeeId, , $rawToken] = $this->seedEmployeeWithToken();
+        $locationId = $this->locationIdOf($employeeId);
+
+        $data = $this->api('POST', '/api/v1/employees', $rawToken, [
+            'name' => 'Nora New',
+            'email' => 'nora@leaveflow.test',
+            'employeeNumber' => 'EMP-NEW-001',
+            'locationId' => $locationId,
+            'joinedAt' => '2026-01-01',
+            'weeklyHours' => 30.0,
+        ]);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_CREATED);
+        self::assertSame('Nora New', $data['name']);
+        self::assertSame('nora@leaveflow.test', $data['email']);
+        self::assertEqualsWithDelta(30.0, $data['weeklyHours'], 0.001);
+        self::assertIsInt($data['userId']);
+        self::assertInstanceOf(Employee::class, $this->em->getRepository(Employee::class)->find($data['id']));
+    }
+
+    #[Test]
+    public function createWithAnInvalidPayloadIsRejected(): void
+    {
+        [, , $rawToken] = $this->seedEmployeeWithToken();
+
+        $this->api('POST', '/api/v1/employees', $rawToken, [
+            'name' => '',
+            'email' => 'not-an-email',
+            'employeeNumber' => 'EMP-NEW-001',
+            'locationId' => 1,
+            'joinedAt' => 'yesterday',
+        ]);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+    }
+
+    #[Test]
+    public function createWithATakenEmployeeNumberIsRejected(): void
+    {
+        [$employeeId, , $rawToken] = $this->seedEmployeeWithToken();
+
+        $this->api('POST', '/api/v1/employees', $rawToken, [
+            'name' => 'Nora New',
+            'email' => 'nora@leaveflow.test',
+            'employeeNumber' => 'EMP-EXIT-001',
+            'locationId' => $this->locationIdOf($employeeId),
+            'joinedAt' => '2026-01-01',
+        ]);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+    }
+
+    #[Test]
+    public function updateChangesOnlyTheGivenFields(): void
+    {
+        [$employeeId, , $rawToken] = $this->seedEmployeeWithToken();
+
+        $data = $this->api('PATCH', '/api/v1/employees/'.$employeeId, $rawToken, ['name' => 'Erik Renamed']);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('Erik Renamed', $data['name']);
+        self::assertSame('EMP-EXIT-001', $data['employeeNumber']);
+
+        $this->em->clear();
+        $employee = $this->em->getRepository(Employee::class)->find($employeeId);
+        self::assertInstanceOf(Employee::class, $employee);
+        self::assertSame('Erik Renamed', $employee->getFullName());
+    }
+
+    #[Test]
+    public function updateWithAnUnknownLocationIsNotFound(): void
+    {
+        [$employeeId, , $rawToken] = $this->seedEmployeeWithToken();
+
+        $this->api('PATCH', '/api/v1/employees/'.$employeeId, $rawToken, ['locationId' => 999999]);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND);
+    }
+
+    /**
+     * @param array<string, mixed>|null $payload
+     *
+     * @return array<mixed>
+     */
+    private function api(string $method, string $uri, string $rawToken, ?array $payload = null): array
+    {
+        $this->client->request(
+            $method,
+            $uri,
+            server: [
+                'HTTP_AUTHORIZATION' => 'Bearer '.$rawToken,
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_ACCEPT' => 'application/json',
+            ],
+            content: null === $payload ? null : json_encode($payload, \JSON_THROW_ON_ERROR),
+        );
+
+        $content = (string) $this->client->getResponse()->getContent();
+        if ('' === $content) {
+            return [];
+        }
+        $decoded = json_decode($content, true);
+
+        return \is_array($decoded) ? $decoded : [];
+    }
+
+    private function locationIdOf(int $employeeId): int
+    {
+        $employee = $this->em->getRepository(Employee::class)->find($employeeId);
+        self::assertInstanceOf(Employee::class, $employee);
+
+        return (int) $employee->getLocation()->getId();
+    }
+
+    private function seedForeignEmployee(): int
+    {
+        $other = new Company('Other GmbH', 36);
+        $this->em->persist($other);
+        $location = new Location($other, 'HQ', 'DE', 'DE-BE', 'Berlin');
+        $this->em->persist($location);
+        $employee = new Employee($other, 'Fiona Foreign', 'EMP-FOREIGN', $location, WorkSchedule::standardFullTime(), new \DateTimeImmutable('2024-01-01'));
+        $this->em->persist($employee);
+        $this->em->flush();
+
+        return (int) $employee->getId();
+    }
+
     /**
      * @return array{int, int, string}
      */

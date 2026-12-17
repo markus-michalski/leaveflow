@@ -39,7 +39,7 @@ use App\Domain\ValueObject\WorkSchedule;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 
@@ -56,13 +56,13 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(IllnessAlertCheckHandler::class)]
 final class IllnessAlertCheckHandlerTest extends TestCase
 {
-    private NotificationDispatcherInterface&MockObject $dispatcher;
-    private EmployeeRepository&MockObject $employeeRepository;
-    private LeaveRequestRepository&MockObject $leaveRequestRepository;
-    private IllnessAlertRepository&MockObject $illnessAlertRepository;
-    private UserRepository&MockObject $userRepository;
-    private EntityManagerInterface&MockObject $entityManager;
-    private ScheduledJobConfigManagerInterface&MockObject $jobConfig;
+    private NotificationDispatcherInterface&Stub $dispatcher;
+    private EmployeeRepository&Stub $employeeRepository;
+    private LeaveRequestRepository&Stub $leaveRequestRepository;
+    private IllnessAlertRepository&Stub $illnessAlertRepository;
+    private UserRepository&Stub $userRepository;
+    private EntityManagerInterface&Stub $entityManager;
+    private ScheduledJobConfigManagerInterface&Stub $jobConfig;
     private MockClock $clock;
     private Company $company;
     private Location $hq;
@@ -70,13 +70,13 @@ final class IllnessAlertCheckHandlerTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->dispatcher = $this->createMock(NotificationDispatcherInterface::class);
-        $this->employeeRepository = $this->createMock(EmployeeRepository::class);
-        $this->leaveRequestRepository = $this->createMock(LeaveRequestRepository::class);
-        $this->illnessAlertRepository = $this->createMock(IllnessAlertRepository::class);
-        $this->userRepository = $this->createMock(UserRepository::class);
-        $this->entityManager = $this->createMock(EntityManagerInterface::class);
-        $this->jobConfig = $this->createMock(ScheduledJobConfigManagerInterface::class);
+        $this->dispatcher = $this->createStub(NotificationDispatcherInterface::class);
+        $this->employeeRepository = $this->createStub(EmployeeRepository::class);
+        $this->leaveRequestRepository = $this->createStub(LeaveRequestRepository::class);
+        $this->illnessAlertRepository = $this->createStub(IllnessAlertRepository::class);
+        $this->userRepository = $this->createStub(UserRepository::class);
+        $this->entityManager = $this->createStub(EntityManagerInterface::class);
+        $this->jobConfig = $this->createStub(ScheduledJobConfigManagerInterface::class);
         $this->jobConfig->method('isEnabled')->willReturn(true);
         $this->clock = new MockClock('2026-05-12 06:00:00', 'UTC');
 
@@ -88,6 +88,16 @@ final class IllnessAlertCheckHandlerTest extends TestCase
     #[Test]
     public function dispatchesAlertToDepartmentLeadWhenThresholdReached(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $leaveRequestRepository = $this->createMock(LeaveRequestRepository::class);
+        $this->leaveRequestRepository = $leaveRequestRepository;
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->entityManager = $entityManager;
+        $jobConfig = $this->createMock(ScheduledJobConfigManagerInterface::class);
+        $jobConfig->method('isEnabled')->willReturn(true);
+        $this->jobConfig = $jobConfig;
+
         $leadEmployee = $this->createEmployee('Lena Lead', 'EMP-LEAD');
         $leadUser = new User($this->company, 'lena@acme.test', UserRole::Manager);
         $this->setUser($leadEmployee, $leadUser);
@@ -99,7 +109,7 @@ final class IllnessAlertCheckHandlerTest extends TestCase
         $illnessReq = $this->illnessRequest($reportee, '2026-04-01', '2026-05-12'); // 42 days
 
         $this->employeeRepository->method('findAllActive')->willReturn([$reportee]);
-        $this->leaveRequestRepository->expects(self::once())
+        $leaveRequestRepository->expects(self::once())
             ->method('findIllnessRequestsForEmployee')
             ->with($reportee)
             ->willReturn([$illnessReq]);
@@ -107,7 +117,7 @@ final class IllnessAlertCheckHandlerTest extends TestCase
 
         /** @var list<array{type: NotificationType, recipient: User, payload: array<string, mixed>, relatedEntityType: ?string}> $captured */
         $captured = [];
-        $this->dispatcher->expects(self::once())
+        $dispatcher->expects(self::once())
             ->method('dispatch')
             ->willReturnCallback(function (NotificationType $type, User $recipient, array $payload, ?string $relatedEntityType, ?int $relatedEntityId) use (&$captured): Notification {
                 $captured[] = [
@@ -122,16 +132,16 @@ final class IllnessAlertCheckHandlerTest extends TestCase
 
         /** @var list<IllnessAlert> $persistedAlerts */
         $persistedAlerts = [];
-        $this->entityManager->expects(self::atLeastOnce())
+        $entityManager->expects(self::atLeastOnce())
             ->method('persist')
             ->willReturnCallback(static function (object $obj) use (&$persistedAlerts): void {
                 if ($obj instanceof IllnessAlert) {
                     $persistedAlerts[] = $obj;
                 }
             });
-        $this->entityManager->expects(self::once())->method('flush');
+        $entityManager->expects(self::once())->method('flush');
 
-        $this->jobConfig->expects(self::once())
+        $jobConfig->expects(self::once())
             ->method('markRun')
             ->with(IllnessAlertCheckHandler::JOB_NAME, ScheduledJobRunStatus::Success);
 
@@ -157,6 +167,11 @@ final class IllnessAlertCheckHandlerTest extends TestCase
     #[Test]
     public function fallsBackToCompanyAdminsWhenNoDepartmentLead(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $userRepository = $this->createMock(UserRepository::class);
+        $this->userRepository = $userRepository;
+
         $reportee = $this->createEmployee('Erik Reportee', 'EMP-1');
         // No department at all → straight to admin fallback.
 
@@ -167,14 +182,14 @@ final class IllnessAlertCheckHandlerTest extends TestCase
         $this->employeeRepository->method('findAllActive')->willReturn([$reportee]);
         $this->leaveRequestRepository->method('findIllnessRequestsForEmployee')->willReturn([$illnessReq]);
         $this->illnessAlertRepository->method('existsForEmployeePeriod')->willReturn(false);
-        $this->userRepository->expects(self::once())
+        $userRepository->expects(self::once())
             ->method('findActiveAdminsByCompany')
             ->with($this->company)
             ->willReturn([$admin]);
 
         /** @var list<User> $recipients */
         $recipients = [];
-        $this->dispatcher->expects(self::once())
+        $dispatcher->expects(self::once())
             ->method('dispatch')
             ->willReturnCallback(function (NotificationType $type, User $recipient, array $payload) use (&$recipients): Notification {
                 $recipients[] = $recipient;
@@ -190,18 +205,25 @@ final class IllnessAlertCheckHandlerTest extends TestCase
     #[Test]
     public function skipsWhenAlertAlreadyExistsForSamePeriod(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $illnessAlertRepository = $this->createMock(IllnessAlertRepository::class);
+        $this->illnessAlertRepository = $illnessAlertRepository;
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->entityManager = $entityManager;
+
         $reportee = $this->createEmployee('Erik Reportee', 'EMP-1');
         $illnessReq = $this->illnessRequest($reportee, '2026-04-01', '2026-05-12');
 
         $this->employeeRepository->method('findAllActive')->willReturn([$reportee]);
         $this->leaveRequestRepository->method('findIllnessRequestsForEmployee')->willReturn([$illnessReq]);
-        $this->illnessAlertRepository->expects(self::once())
+        $illnessAlertRepository->expects(self::once())
             ->method('existsForEmployeePeriod')
             ->with($reportee, self::callback(static fn (\DateTimeImmutable $d): bool => '2026-04-01' === $d->format('Y-m-d')))
             ->willReturn(true);
 
-        $this->dispatcher->expects(self::never())->method('dispatch');
-        $this->entityManager->expects(self::never())->method('persist');
+        $dispatcher->expects(self::never())->method('dispatch');
+        $entityManager->expects(self::never())->method('persist');
 
         ($this->createHandler())(new IllnessAlertCheckMessage());
     }
@@ -209,14 +231,19 @@ final class IllnessAlertCheckHandlerTest extends TestCase
     #[Test]
     public function skipsWhenIllnessRunBelowThreshold(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $illnessAlertRepository = $this->createMock(IllnessAlertRepository::class);
+        $this->illnessAlertRepository = $illnessAlertRepository;
+
         $reportee = $this->createEmployee('Erik Reportee', 'EMP-1');
         $shortReq = $this->illnessRequest($reportee, '2026-05-01', '2026-05-10'); // 10 days
 
         $this->employeeRepository->method('findAllActive')->willReturn([$reportee]);
         $this->leaveRequestRepository->method('findIllnessRequestsForEmployee')->willReturn([$shortReq]);
 
-        $this->illnessAlertRepository->expects(self::never())->method('existsForEmployeePeriod');
-        $this->dispatcher->expects(self::never())->method('dispatch');
+        $illnessAlertRepository->expects(self::never())->method('existsForEmployeePeriod');
+        $dispatcher->expects(self::never())->method('dispatch');
 
         ($this->createHandler())(new IllnessAlertCheckMessage());
     }
@@ -224,12 +251,15 @@ final class IllnessAlertCheckHandlerTest extends TestCase
     #[Test]
     public function skipsEmployeeWithoutAnyIllnessRequests(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
         $reportee = $this->createEmployee('Erik Reportee', 'EMP-1');
 
         $this->employeeRepository->method('findAllActive')->willReturn([$reportee]);
         $this->leaveRequestRepository->method('findIllnessRequestsForEmployee')->willReturn([]);
 
-        $this->dispatcher->expects(self::never())->method('dispatch');
+        $dispatcher->expects(self::never())->method('dispatch');
 
         ($this->createHandler())(new IllnessAlertCheckMessage());
     }
@@ -237,6 +267,11 @@ final class IllnessAlertCheckHandlerTest extends TestCase
     #[Test]
     public function leavesAlertUnrecordedWhenNoRecipientResolvable(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->entityManager = $entityManager;
+
         $reportee = $this->createEmployee('Erik Reportee', 'EMP-1');
         $illnessReq = $this->illnessRequest($reportee, '2026-04-01', '2026-05-12');
 
@@ -245,8 +280,8 @@ final class IllnessAlertCheckHandlerTest extends TestCase
         $this->illnessAlertRepository->method('existsForEmployeePeriod')->willReturn(false);
         $this->userRepository->method('findActiveAdminsByCompany')->willReturn([]);
 
-        $this->dispatcher->expects(self::never())->method('dispatch');
-        $this->entityManager->expects(self::never())->method('persist');
+        $dispatcher->expects(self::never())->method('dispatch');
+        $entityManager->expects(self::never())->method('persist');
 
         ($this->createHandler())(new IllnessAlertCheckMessage());
     }
@@ -254,14 +289,19 @@ final class IllnessAlertCheckHandlerTest extends TestCase
     #[Test]
     public function respectsJobConfigToggle(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $employeeRepository = $this->createMock(EmployeeRepository::class);
+        $this->employeeRepository = $employeeRepository;
+
         $jobConfig = $this->createMock(ScheduledJobConfigManagerInterface::class);
         $jobConfig->method('isEnabled')->willReturn(false);
         $jobConfig->expects(self::once())
             ->method('markRun')
             ->with(IllnessAlertCheckHandler::JOB_NAME, ScheduledJobRunStatus::Skipped);
 
-        $this->employeeRepository->expects(self::never())->method('findAllActive');
-        $this->dispatcher->expects(self::never())->method('dispatch');
+        $employeeRepository->expects(self::never())->method('findAllActive');
+        $dispatcher->expects(self::never())->method('dispatch');
 
         $handler = new IllnessAlertCheckHandler(
             $this->employeeRepository,

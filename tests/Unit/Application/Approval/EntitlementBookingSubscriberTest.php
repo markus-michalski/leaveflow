@@ -31,7 +31,7 @@ use App\Domain\ValueObject\LeaveDay;
 use App\Domain\ValueObject\WorkSchedule;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Workflow\Event\TransitionEvent;
@@ -44,7 +44,7 @@ final class EntitlementBookingSubscriberTest extends TestCase
     private LeaveRequest $request;
     private Employee $employee;
     private LeaveEntitlement $entitlement;
-    private LeaveEntitlementRepository&MockObject $repository;
+    private LeaveEntitlementRepository&Stub $repository;
 
     protected function setUp(): void
     {
@@ -71,7 +71,7 @@ final class EntitlementBookingSubscriberTest extends TestCase
             new LeaveDay(new \DateTimeImmutable('2026-07-06'), 8.0, LeaveDayStatus::Working),
         ]));
         $this->entitlement = new LeaveEntitlement($this->employee, 2026, LeaveEntitlementType::Regular, 240.0);
-        $this->repository = $this->createMock(LeaveEntitlementRepository::class);
+        $this->repository = $this->createStub(LeaveEntitlementRepository::class);
         $this->repository->method('findByEmployeeAndYear')->willReturn([$this->entitlement]);
     }
 
@@ -98,7 +98,10 @@ final class EntitlementBookingSubscriberTest extends TestCase
     #[Test]
     public function skipsUnrelatedSubjects(): void
     {
-        $this->repository->expects(self::never())->method('findByEmployeeAndYear');
+        $repository = $this->createMock(LeaveEntitlementRepository::class);
+        $this->repository = $repository;
+
+        $repository->expects(self::never())->method('findByEmployeeAndYear');
         $subscriber = new EntitlementBookingSubscriber($this->booker());
 
         $marking = new Marking(['approved' => 1]);

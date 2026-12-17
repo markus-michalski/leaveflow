@@ -29,7 +29,7 @@ use App\Domain\Enum\UserRole;
 use App\Domain\ValueObject\WorkSchedule;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Workflow\Event\CompletedEvent;
 use Symfony\Component\Workflow\Marking;
@@ -51,8 +51,8 @@ use Symfony\Component\Workflow\Transition;
 #[CoversClass(ApprovalNotificationSubscriber::class)]
 final class ApprovalNotificationSubscriberTest extends TestCase
 {
-    private NotificationDispatcherInterface&MockObject $dispatcher;
-    private ApproverResolverInterface&MockObject $approverResolver;
+    private NotificationDispatcherInterface&Stub $dispatcher;
+    private ApproverResolverInterface&Stub $approverResolver;
     private LeaveRequest $request;
     private Employee $employee;
     private User $employeeUser;
@@ -61,8 +61,8 @@ final class ApprovalNotificationSubscriberTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->dispatcher = $this->createMock(NotificationDispatcherInterface::class);
-        $this->approverResolver = $this->createMock(ApproverResolverInterface::class);
+        $this->dispatcher = $this->createStub(NotificationDispatcherInterface::class);
+        $this->approverResolver = $this->createStub(ApproverResolverInterface::class);
 
         $acme = new Company('Acme GmbH');
         $hq = new Location($acme, 'HQ', 'DE', 'DE-BE', 'Berlin');
@@ -137,7 +137,10 @@ final class ApprovalNotificationSubscriberTest extends TestCase
     #[Test]
     public function notifiesEmployeeOnApprove(): void
     {
-        $this->dispatcher->expects(self::once())
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
+        $dispatcher->expects(self::once())
             ->method('dispatch')
             ->with(
                 type: NotificationType::ApprovalDecided,
@@ -160,7 +163,10 @@ final class ApprovalNotificationSubscriberTest extends TestCase
     #[Test]
     public function notifiesEmployeeOnRejectWithReason(): void
     {
-        $this->dispatcher->expects(self::once())
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
+        $dispatcher->expects(self::once())
             ->method('dispatch')
             ->with(
                 type: NotificationType::ApprovalDecided,
@@ -187,15 +193,20 @@ final class ApprovalNotificationSubscriberTest extends TestCase
     #[Test]
     public function notifiesApproverOnRequestCancel(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $approverResolver = $this->createMock(ApproverResolverInterface::class);
+        $this->approverResolver = $approverResolver;
+
         // Employee asks to cancel their approved leave -> approver decides.
         // The actor in context IS the employee, but recipient must resolve to
         // the manager via ApproverResolver.
-        $this->approverResolver->expects(self::once())
+        $approverResolver->expects(self::once())
             ->method('resolve')
             ->with($this->request)
             ->willReturn($this->approver);
 
-        $this->dispatcher->expects(self::once())
+        $dispatcher->expects(self::once())
             ->method('dispatch')
             ->with(
                 type: NotificationType::CancelRequested,
@@ -217,7 +228,10 @@ final class ApprovalNotificationSubscriberTest extends TestCase
     #[Test]
     public function notifiesEmployeeOnConfirmCancel(): void
     {
-        $this->dispatcher->expects(self::once())
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
+        $dispatcher->expects(self::once())
             ->method('dispatch')
             ->with(
                 type: NotificationType::CancelDecided,
@@ -240,7 +254,10 @@ final class ApprovalNotificationSubscriberTest extends TestCase
     #[Test]
     public function notifiesEmployeeOnDenyCancel(): void
     {
-        $this->dispatcher->expects(self::once())
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
+        $dispatcher->expects(self::once())
             ->method('dispatch')
             ->with(
                 type: NotificationType::CancelDecided,
@@ -267,17 +284,22 @@ final class ApprovalNotificationSubscriberTest extends TestCase
     #[Test]
     public function notifiesApproverOnCancelPending(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $approverResolver = $this->createMock(ApproverResolverInterface::class);
+        $this->approverResolver = $approverResolver;
+
         // Employee withdraws a Pending request before the manager decided.
         // The manager already received ApprovalRequested + email; without
         // this RequestWithdrawn signal, the original notification stays
         // stale and the manager clicks through to a cancelled request
         // with no explanation.
-        $this->approverResolver->expects(self::once())
+        $approverResolver->expects(self::once())
             ->method('resolve')
             ->with($this->request)
             ->willReturn($this->approver);
 
-        $this->dispatcher->expects(self::once())
+        $dispatcher->expects(self::once())
             ->method('dispatch')
             ->with(
                 type: NotificationType::RequestWithdrawn,
@@ -299,9 +321,12 @@ final class ApprovalNotificationSubscriberTest extends TestCase
     #[Test]
     public function ignoresCancelRecordedTransition(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
         // Recorded requests (Krankheit etc.) never fired ApprovalRequested,
         // so withdrawing one carries no notification debt.
-        $this->dispatcher->expects(self::never())->method('dispatch');
+        $dispatcher->expects(self::never())->method('dispatch');
 
         $event = $this->buildEvent('cancel_recorded', 'recorded', 'cancelled', ['actor' => $this->employee]);
         ($this->createSubscriber())($event);
@@ -310,7 +335,10 @@ final class ApprovalNotificationSubscriberTest extends TestCase
     #[Test]
     public function ignoresEventForNonLeaveRequestSubject(): void
     {
-        $this->dispatcher->expects(self::never())->method('dispatch');
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
+        $dispatcher->expects(self::never())->method('dispatch');
 
         $event = new CompletedEvent(
             subject: new \stdClass(),
@@ -324,7 +352,10 @@ final class ApprovalNotificationSubscriberTest extends TestCase
     #[Test]
     public function ignoresEventWithoutTransition(): void
     {
-        $this->dispatcher->expects(self::never())->method('dispatch');
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
+        $dispatcher->expects(self::never())->method('dispatch');
 
         $event = new CompletedEvent(
             subject: $this->request,
@@ -337,11 +368,14 @@ final class ApprovalNotificationSubscriberTest extends TestCase
     #[Test]
     public function skipsWhenEmployeeHasNoUserAccount(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
         // Phase 2 allows Employee without a User account (DSGVO retention case
         // for ex-employees, or imports). No User -> no in-app inbox to send to.
         $this->employee->unlinkUser();
 
-        $this->dispatcher->expects(self::never())->method('dispatch');
+        $dispatcher->expects(self::never())->method('dispatch');
 
         $event = $this->buildEvent('approve', 'pending', 'approved', ['actor' => $this->approver]);
         ($this->createSubscriber())($event);
@@ -350,13 +384,18 @@ final class ApprovalNotificationSubscriberTest extends TestCase
     #[Test]
     public function skipsWhenApproverHasNoUserAccount(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $approverResolver = $this->createMock(ApproverResolverInterface::class);
+        $this->approverResolver = $approverResolver;
+
         // Approver resolved to an Employee whose User was removed.
         $this->approver->unlinkUser();
-        $this->approverResolver->expects(self::once())
+        $approverResolver->expects(self::once())
             ->method('resolve')
             ->willReturn($this->approver);
 
-        $this->dispatcher->expects(self::never())->method('dispatch');
+        $dispatcher->expects(self::never())->method('dispatch');
 
         $event = $this->buildEvent('request_cancel', 'approved', 'cancel_requested', ['actor' => $this->employee]);
         ($this->createSubscriber())($event);
@@ -365,15 +404,20 @@ final class ApprovalNotificationSubscriberTest extends TestCase
     #[Test]
     public function skipsWhenApproverResolverReturnsNull(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $approverResolver = $this->createMock(ApproverResolverInterface::class);
+        $this->approverResolver = $approverResolver;
+
         // No active department lead/deputy -> ApproverResolver returns null.
         // Notification is silently skipped (Admin fallback for cancel-requests
         // is out of Phase 8 scope; lands with the escalation scheduler in
         // Slice 6).
-        $this->approverResolver->expects(self::once())
+        $approverResolver->expects(self::once())
             ->method('resolve')
             ->willReturn(null);
 
-        $this->dispatcher->expects(self::never())->method('dispatch');
+        $dispatcher->expects(self::never())->method('dispatch');
 
         $event = $this->buildEvent('request_cancel', 'approved', 'cancel_requested', ['actor' => $this->employee]);
         ($this->createSubscriber())($event);

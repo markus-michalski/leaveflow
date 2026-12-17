@@ -16,6 +16,7 @@ namespace App\Tests\Integration\Security;
 use App\DataFixtures\AppFixtures;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\User;
+use App\Domain\Enum\AuthSource;
 use App\Domain\Enum\UserRole;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\Test;
@@ -25,9 +26,9 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use SymfonyCasts\Bundle\ResetPassword\ResetPasswordHelperInterface;
 
 /**
- * The reset link flow: /reset-password/reset/{token} moves the token into
- * the session, the form then stores the new password through
- * UserAccountService.
+ * Requesting a reset link (/reset-password) and the reset link flow:
+ * /reset-password/reset/{token} moves the token into the session, the form
+ * then stores the new password through UserAccountService.
  */
 final class ResetPasswordControllerTest extends WebTestCase
 {
@@ -93,6 +94,105 @@ final class ResetPasswordControllerTest extends WebTestCase
         self::assertNotNull($reloaded);
         $hasher = self::getContainer()->get(UserPasswordHasherInterface::class);
         self::assertTrue($hasher->isPasswordValid($reloaded, AppFixtures::DEFAULT_PASSWORD));
+    }
+
+    #[Test]
+    public function requestForALocalAccountSendsTheResetMail(): void
+    {
+        $this->submitRequest('reset@acme.test');
+
+        self::assertResponseRedirects('/reset-password/check-email');
+        self::assertEmailCount(1);
+        $email = self::getMailerMessage();
+        self::assertNotNull($email);
+        self::assertEmailAddressContains($email, 'To', 'reset@acme.test');
+        self::assertEmailHtmlBodyContains($email, '/reset-password/reset/');
+
+        $this->client->followRedirect();
+        self::assertResponseIsSuccessful();
+    }
+
+    #[Test]
+    public function requestForAnUnknownAddressLooksTheSameButSendsNothing(): void
+    {
+        $this->submitRequest('nobody@acme.test');
+
+        self::assertResponseRedirects('/reset-password/check-email');
+        self::assertEmailCount(0);
+
+        $this->client->followRedirect();
+        self::assertResponseIsSuccessful();
+    }
+
+    #[Test]
+    public function requestForASingleSignOnAccountSendsNothing(): void
+    {
+        $user = $this->em->find(User::class, $this->userId);
+        self::assertNotNull($user);
+        $user->bindToIdp(AuthSource::Ldap, 'uid=reset,dc=acme,dc=test');
+        $this->em->flush();
+
+        $this->submitRequest('reset@acme.test');
+
+        self::assertResponseRedirects('/reset-password/check-email');
+        self::assertEmailCount(0);
+    }
+
+    #[Test]
+    public function aSecondRequestWithinTheThrottleWindowSendsNoSecondMail(): void
+    {
+        $user = $this->em->find(User::class, $this->userId);
+        self::assertNotNull($user);
+        self::getContainer()->get(ResetPasswordHelperInterface::class)->generateResetToken($user);
+
+        $this->submitRequest('reset@acme.test');
+
+        self::assertResponseRedirects('/reset-password/check-email');
+        self::assertEmailCount(0);
+    }
+
+    #[Test]
+    public function checkEmailPageRendersWithoutAPriorRequest(): void
+    {
+        $this->client->request('GET', '/reset-password/check-email');
+
+        self::assertResponseIsSuccessful();
+    }
+
+    #[Test]
+    public function resetWithoutATokenIsNotFound(): void
+    {
+        $this->client->request('GET', '/reset-password/reset');
+
+        self::assertResponseStatusCodeSame(404);
+    }
+
+    #[Test]
+    public function mismatchedPasswordsKeepTheFormOpen(): void
+    {
+        $user = $this->em->find(User::class, $this->userId);
+        self::assertNotNull($user);
+        $token = self::getContainer()->get(ResetPasswordHelperInterface::class)->generateResetToken($user)->getToken();
+
+        $this->client->request('GET', '/reset-password/reset/'.$token);
+        $crawler = $this->client->followRedirect();
+        $form = $crawler->filter('form[data-testid="reset-change-form"]')->form();
+        $name = $form->getName();
+        $this->client->submit($form, [
+            $name.'[plainPassword][first]' => $this->newPassword,
+            $name.'[plainPassword][second]' => $this->newPassword.'-other',
+        ]);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorExists('form[data-testid="reset-change-form"]');
+    }
+
+    private function submitRequest(string $email): void
+    {
+        $crawler = $this->client->request('GET', '/reset-password');
+        self::assertResponseIsSuccessful();
+        $form = $crawler->filter('form[data-testid="reset-request-form"]')->form();
+        $this->client->submit($form, [$form->getName().'[email]' => $email]);
     }
 
     private function seed(): void

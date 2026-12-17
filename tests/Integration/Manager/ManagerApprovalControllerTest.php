@@ -495,6 +495,130 @@ final class ManagerApprovalControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
     }
 
+    #[Test]
+    public function approveWithoutValidTokenIsForbidden(): void
+    {
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+
+        $this->loginAs('lead@leaveflow.test');
+        $this->client->request('POST', '/manager/approvals/'.$request->getId().'/approve', ['_token' => 'invalid']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->assertStatusOf($request, LeaveRequestStatus::Pending);
+    }
+
+    #[Test]
+    public function confirmCancelWithoutValidTokenIsForbidden(): void
+    {
+        $request = $this->storeCancelRequested();
+
+        $this->loginAs('lead@leaveflow.test');
+        $this->client->request('POST', '/manager/approvals/'.$request->getId().'/confirm-cancel', ['_token' => 'invalid']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->assertStatusOf($request, LeaveRequestStatus::CancelRequested);
+    }
+
+    #[Test]
+    public function rejectWithAWhitespaceOnlyReasonIsUnprocessable(): void
+    {
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+
+        $this->loginAs('lead@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$request->getId());
+        $form = $crawler->filter('form[data-testid="reject-form"]')->form();
+        $this->client->submit($form, [$form->getName().'[reason]' => '   ']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        self::assertSelectorExists('form[data-testid="reject-form"]');
+        $this->assertStatusOf($request, LeaveRequestStatus::Pending);
+    }
+
+    #[Test]
+    public function denyCancelWithoutReasonIsUnprocessable(): void
+    {
+        $request = $this->storeCancelRequested();
+
+        $this->loginAs('lead@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$request->getId());
+        $form = $crawler->filter('form[data-testid="deny-cancel-form"]')->form();
+        $this->client->submit($form, [$form->getName().'[reason]' => '']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        $this->assertStatusOf($request, LeaveRequestStatus::CancelRequested);
+    }
+
+    #[Test]
+    public function denyCancelWithAWhitespaceOnlyReasonIsUnprocessable(): void
+    {
+        $request = $this->storeCancelRequested();
+
+        $this->loginAs('lead@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$request->getId());
+        $form = $crawler->filter('form[data-testid="deny-cancel-form"]')->form();
+        $this->client->submit($form, [$form->getName().'[reason]' => '   ']);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+        self::assertSelectorExists('form[data-testid="deny-cancel-form"]');
+        $this->assertStatusOf($request, LeaveRequestStatus::CancelRequested);
+    }
+
+    #[Test]
+    public function adminWithoutEmployeeRecordCannotDecide(): void
+    {
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+
+        $this->loginAs('admin@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$request->getId());
+        self::assertResponseIsSuccessful();
+        $this->client->submit($crawler->filter('form[action="/manager/approvals/'.$request->getId().'/approve"]')->form());
+
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->assertStatusOf($request, LeaveRequestStatus::Pending);
+    }
+
+    #[Test]
+    public function managerWithoutEmployeeRecordSeesAnEmptyList(): void
+    {
+        $this->storeRequest($this->teamMember);
+        $hasher = self::getContainer()->get(UserPasswordHasherInterface::class);
+        $user = new User($this->company, 'unlinked-manager@leaveflow.test', UserRole::Manager);
+        $user->setHashedPassword($hasher->hashPassword($user, AppFixtures::DEFAULT_PASSWORD));
+        $this->em->persist($user);
+        $this->em->flush();
+
+        $this->loginAs('unlinked-manager@leaveflow.test');
+        $this->client->request('GET', '/manager/approvals');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('[data-testid="manager-approvals-empty"]');
+    }
+
+    private function storeCancelRequested(): LeaveRequest
+    {
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+
+        $workflow = self::getContainer()->get(\App\Application\Approval\ApprovalWorkflow::class);
+        $workflow->approve($request, $this->leadEmployee);
+        $workflow->requestCancel($request, $this->teamMember);
+        $this->em->flush();
+
+        return $request;
+    }
+
+    private function assertStatusOf(LeaveRequest $request, LeaveRequestStatus $expected): void
+    {
+        $id = $request->getId();
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveRequest::class, $id);
+        self::assertInstanceOf(LeaveRequest::class, $reloaded);
+        self::assertSame($expected, $reloaded->getStatus());
+    }
+
     private function storeRequest(Employee $employee): LeaveRequest
     {
         // Approval booking needs a 2099 entitlement to deduct from. One per

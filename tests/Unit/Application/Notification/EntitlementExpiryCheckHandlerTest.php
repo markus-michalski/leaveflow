@@ -29,7 +29,7 @@ use App\Domain\ValueObject\WorkSchedule;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 
@@ -45,18 +45,18 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(EntitlementExpiryCheckHandler::class)]
 final class EntitlementExpiryCheckHandlerTest extends TestCase
 {
-    private NotificationDispatcherInterface&MockObject $dispatcher;
-    private LeaveEntitlementRepository&MockObject $entitlementRepository;
-    private EntityManagerInterface&MockObject $entityManager;
+    private NotificationDispatcherInterface&Stub $dispatcher;
+    private LeaveEntitlementRepository&Stub $entitlementRepository;
+    private EntityManagerInterface&Stub $entityManager;
     private MockClock $clock;
     private Company $company;
     private Location $hq;
 
     protected function setUp(): void
     {
-        $this->dispatcher = $this->createMock(NotificationDispatcherInterface::class);
-        $this->entitlementRepository = $this->createMock(LeaveEntitlementRepository::class);
-        $this->entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->dispatcher = $this->createStub(NotificationDispatcherInterface::class);
+        $this->entitlementRepository = $this->createStub(LeaveEntitlementRepository::class);
+        $this->entityManager = $this->createStub(EntityManagerInterface::class);
         $this->clock = new MockClock('2026-05-02 03:00:00', 'UTC');
 
         $this->company = new Company('Acme GmbH');
@@ -66,7 +66,7 @@ final class EntitlementExpiryCheckHandlerTest extends TestCase
     private function createHandler(): EntitlementExpiryCheckHandler
     {
         // Always-enabled stub — toggle behavior tested separately.
-        $jobConfig = $this->createMock(\App\Application\Scheduler\ScheduledJobConfigManagerInterface::class);
+        $jobConfig = $this->createStub(\App\Application\Scheduler\ScheduledJobConfigManagerInterface::class);
         $jobConfig->method('isEnabled')->willReturn(true);
 
         return new EntitlementExpiryCheckHandler(
@@ -96,6 +96,13 @@ final class EntitlementExpiryCheckHandlerTest extends TestCase
     #[Test]
     public function dispatchesNotificationForEachExpiringEntitlement(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $entitlementRepository = $this->createMock(LeaveEntitlementRepository::class);
+        $this->entitlementRepository = $entitlementRepository;
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->entityManager = $entityManager;
+
         $jane = $this->createEmployeeWithUser('jane@acme.test', 'Jane Doe', 'EMP-0001');
         $erik = $this->createEmployeeWithUser('erik@acme.test', 'Erik Erikson', 'EMP-0002');
 
@@ -114,12 +121,12 @@ final class EntitlementExpiryCheckHandlerTest extends TestCase
             new \DateTimeImmutable('2026-05-31'),
         );
 
-        $this->entitlementRepository->expects(self::once())
+        $entitlementRepository->expects(self::once())
             ->method('findExpiringWithoutWarning')
             ->willReturn([$janeCarryover, $erikCarryover]);
 
         $captured = [];
-        $this->dispatcher->expects(self::exactly(2))
+        $dispatcher->expects(self::exactly(2))
             ->method('dispatch')
             ->willReturnCallback(function (NotificationType $type, User $recipient, array $payload) use (&$captured) {
                 $captured[] = ['type' => $type, 'recipient' => $recipient, 'payload' => $payload];
@@ -127,7 +134,7 @@ final class EntitlementExpiryCheckHandlerTest extends TestCase
                 return $this->createStub(\App\Domain\Entity\Notification::class);
             });
 
-        $this->entityManager->expects(self::once())->method('flush');
+        $entityManager->expects(self::once())->method('flush');
 
         ($this->createHandler())(new EntitlementExpiryCheckMessage());
 
@@ -140,6 +147,9 @@ final class EntitlementExpiryCheckHandlerTest extends TestCase
     #[Test]
     public function payloadIncludesDaysRemainingAndExpiryDate(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
         $jane = $this->createEmployeeWithUser('jane@acme.test', 'Jane Doe', 'EMP-0001');
         $entitlement = new LeaveEntitlement(
             $jane,
@@ -153,7 +163,7 @@ final class EntitlementExpiryCheckHandlerTest extends TestCase
             ->willReturn([$entitlement]);
 
         $capturedPayload = null;
-        $this->dispatcher->expects(self::once())
+        $dispatcher->expects(self::once())
             ->method('dispatch')
             ->willReturnCallback(function (NotificationType $type, User $recipient, array $payload) use (&$capturedPayload) {
                 $capturedPayload = $payload;
@@ -201,6 +211,9 @@ final class EntitlementExpiryCheckHandlerTest extends TestCase
     #[Test]
     public function skipsEntitlementsWhereEmployeeHasNoUserAccount(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
         // Phase 2 retention case: ex-employee data kept, User unlinked.
         $hannah = new Employee(
             company: $this->company,
@@ -222,7 +235,7 @@ final class EntitlementExpiryCheckHandlerTest extends TestCase
         $this->entitlementRepository->method('findExpiringWithoutWarning')
             ->willReturn([$entitlement]);
 
-        $this->dispatcher->expects(self::never())->method('dispatch');
+        $dispatcher->expects(self::never())->method('dispatch');
 
         ($this->createHandler())(new EntitlementExpiryCheckMessage());
 
@@ -234,13 +247,20 @@ final class EntitlementExpiryCheckHandlerTest extends TestCase
     #[Test]
     public function handlesEmptyResultGracefully(): void
     {
-        $this->entitlementRepository->expects(self::once())
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $entitlementRepository = $this->createMock(LeaveEntitlementRepository::class);
+        $this->entitlementRepository = $entitlementRepository;
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->entityManager = $entityManager;
+
+        $entitlementRepository->expects(self::once())
             ->method('findExpiringWithoutWarning')
             ->willReturn([]);
 
-        $this->dispatcher->expects(self::never())->method('dispatch');
+        $dispatcher->expects(self::never())->method('dispatch');
         // Empty workload still flushes — Doctrine no-ops on no changes.
-        $this->entityManager->expects(self::once())->method('flush');
+        $entityManager->expects(self::once())->method('flush');
 
         ($this->createHandler())(new EntitlementExpiryCheckMessage());
     }
@@ -248,8 +268,11 @@ final class EntitlementExpiryCheckHandlerTest extends TestCase
     #[Test]
     public function passesTodayToRepositoryQuery(): void
     {
+        $entitlementRepository = $this->createMock(LeaveEntitlementRepository::class);
+        $this->entitlementRepository = $entitlementRepository;
+
         $captured = null;
-        $this->entitlementRepository->expects(self::once())
+        $entitlementRepository->expects(self::once())
             ->method('findExpiringWithoutWarning')
             ->willReturnCallback(static function (\DateTimeImmutable $today) use (&$captured): array {
                 $captured = $today;

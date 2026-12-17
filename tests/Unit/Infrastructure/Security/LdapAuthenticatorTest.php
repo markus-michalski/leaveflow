@@ -23,7 +23,7 @@ use App\Infrastructure\Security\LdapAuthenticator;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -34,38 +34,26 @@ use Symfony\Component\Security\Core\Exception\BadCredentialsException;
 #[CoversClass(LdapAuthenticator::class)]
 class LdapAuthenticatorTest extends TestCase
 {
-    private CompanyRepository&MockObject $companyRepo;
-    private EncryptionServiceInterface&MockObject $encryption;
-    private LoggerInterface&MockObject $logger;
-    private LdapAuthenticator $authenticator;
+    private CompanyRepository&Stub $companyRepo;
+    private EncryptionServiceInterface&Stub $encryption;
+    private LoggerInterface&Stub $logger;
 
     protected function setUp(): void
     {
-        $this->companyRepo = $this->createMock(CompanyRepository::class);
-        $this->encryption = $this->createMock(EncryptionServiceInterface::class);
-        $this->logger = $this->createMock(LoggerInterface::class);
-
-        $resolver = new LdapUserResolver(
-            $this->createStub(UserRepository::class),
-            $this->createStub(CompanyRepository::class),
-            $this->createStub(UserProvisioningServiceInterface::class),
-            $this->createStub(EntityManagerInterface::class),
-        );
-
-        $this->authenticator = new LdapAuthenticator(
-            $this->companyRepo,
-            $this->createStub(UserRepository::class),
-            $resolver,
-            $this->createStub(RouterInterface::class),
-            $this->encryption,
-            $this->logger,
-        );
+        $this->companyRepo = $this->createStub(CompanyRepository::class);
+        $this->encryption = $this->createStub(EncryptionServiceInterface::class);
+        $this->logger = $this->createStub(LoggerInterface::class);
     }
 
     #[Test]
     public function throwsAuthenticationExceptionWhenDecryptReturnsNullForStoredPassword(): void
     {
-        $company = $this->createMock(Company::class);
+        $encryption = $this->createMock(EncryptionServiceInterface::class);
+        $this->encryption = $encryption;
+        $logger = $this->createMock(LoggerInterface::class);
+        $this->logger = $logger;
+
+        $company = $this->createStub(Company::class);
         $company->method('getLdapHost')->willReturn('ldap.example.com');
         $company->method('getLdapPort')->willReturn(389);
         $company->method('getLdapEncryption')->willReturn('none');
@@ -73,9 +61,9 @@ class LdapAuthenticatorTest extends TestCase
         $company->method('getLdapBindPassword')->willReturn('some-encrypted-value');
 
         $this->companyRepo->method('findOneBy')->willReturn($company);
-        $this->encryption->expects($this->once())->method('tryDecrypt')->with('some-encrypted-value')->willReturn(null);
+        $encryption->expects($this->once())->method('tryDecrypt')->with('some-encrypted-value')->willReturn(null);
 
-        $this->logger->expects($this->once())->method('critical');
+        $logger->expects($this->once())->method('critical');
 
         $request = Request::create('/login', 'POST', [
             '_username' => 'user@example.com',
@@ -86,14 +74,19 @@ class LdapAuthenticatorTest extends TestCase
 
         $this->expectException(AuthenticationException::class);
 
-        $this->authenticator->authenticate($request);
+        $this->authenticator()->authenticate($request);
     }
 
     #[Test]
     public function rejectsEmptyPasswordBeforeAnyLdapAccess(): void
     {
-        $this->companyRepo->expects($this->never())->method('findOneBy');
-        $this->encryption->expects($this->never())->method('tryDecrypt');
+        $companyRepo = $this->createMock(CompanyRepository::class);
+        $this->companyRepo = $companyRepo;
+        $encryption = $this->createMock(EncryptionServiceInterface::class);
+        $this->encryption = $encryption;
+
+        $companyRepo->expects($this->never())->method('findOneBy');
+        $encryption->expects($this->never())->method('tryDecrypt');
 
         $request = Request::create('/login', 'POST', [
             '_username' => 'user@example.com',
@@ -104,13 +97,16 @@ class LdapAuthenticatorTest extends TestCase
 
         $this->expectException(BadCredentialsException::class);
 
-        $this->authenticator->authenticate($request);
+        $this->authenticator()->authenticate($request);
     }
 
     #[Test]
     public function doesNotTrimPasswordWhenCheckingForEmpty(): void
     {
-        $this->companyRepo->expects($this->once())->method('findOneBy')->willReturn(null);
+        $companyRepo = $this->createMock(CompanyRepository::class);
+        $this->companyRepo = $companyRepo;
+
+        $companyRepo->expects($this->once())->method('findOneBy')->willReturn(null);
 
         $request = Request::create('/login', 'POST', [
             '_username' => 'user@example.com',
@@ -121,13 +117,18 @@ class LdapAuthenticatorTest extends TestCase
 
         $this->expectException(BadCredentialsException::class);
 
-        $this->authenticator->authenticate($request);
+        $this->authenticator()->authenticate($request);
     }
 
     #[Test]
     public function doesNotLogCriticalWhenNoPasswordStored(): void
     {
-        $company = $this->createMock(Company::class);
+        $encryption = $this->createMock(EncryptionServiceInterface::class);
+        $this->encryption = $encryption;
+        $logger = $this->createMock(LoggerInterface::class);
+        $this->logger = $logger;
+
+        $company = $this->createStub(Company::class);
         $company->method('getLdapHost')->willReturn('ldap.example.com');
         $company->method('getLdapPort')->willReturn(389);
         $company->method('getLdapEncryption')->willReturn('none');
@@ -135,8 +136,8 @@ class LdapAuthenticatorTest extends TestCase
         $company->method('getLdapBindPassword')->willReturn(null);
 
         $this->companyRepo->method('findOneBy')->willReturn($company);
-        $this->encryption->expects($this->never())->method('tryDecrypt');
-        $this->logger->expects($this->never())->method('critical');
+        $encryption->expects($this->never())->method('tryDecrypt');
+        $logger->expects($this->never())->method('critical');
 
         $request = Request::create('/login', 'POST', [
             '_username' => 'user@example.com',
@@ -146,8 +147,27 @@ class LdapAuthenticatorTest extends TestCase
 
         // ext_ldap is not available in unit tests — any exception here is expected
         try {
-            $this->authenticator->authenticate($request);
+            $this->authenticator()->authenticate($request);
         } catch (\Throwable) {
         }
+    }
+
+    private function authenticator(): LdapAuthenticator
+    {
+        $resolver = new LdapUserResolver(
+            $this->createStub(UserRepository::class),
+            $this->createStub(CompanyRepository::class),
+            $this->createStub(UserProvisioningServiceInterface::class),
+            $this->createStub(EntityManagerInterface::class),
+        );
+
+        return new LdapAuthenticator(
+            $this->companyRepo,
+            $this->createStub(UserRepository::class),
+            $resolver,
+            $this->createStub(RouterInterface::class),
+            $this->encryption,
+            $this->logger,
+        );
     }
 }

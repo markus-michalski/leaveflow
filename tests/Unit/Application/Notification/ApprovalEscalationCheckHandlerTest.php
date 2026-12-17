@@ -31,7 +31,7 @@ use App\Domain\ValueObject\WorkSchedule;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 
@@ -46,11 +46,11 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(ApprovalEscalationCheckHandler::class)]
 final class ApprovalEscalationCheckHandlerTest extends TestCase
 {
-    private NotificationDispatcherInterface&MockObject $dispatcher;
-    private LeaveRequestRepository&MockObject $leaveRequestRepository;
-    private UserRepository&MockObject $userRepository;
-    private EntityManagerInterface&MockObject $entityManager;
-    private \App\Application\Scheduler\ScheduledJobConfigManagerInterface&MockObject $jobConfig;
+    private NotificationDispatcherInterface&Stub $dispatcher;
+    private LeaveRequestRepository&Stub $leaveRequestRepository;
+    private UserRepository&Stub $userRepository;
+    private EntityManagerInterface&Stub $entityManager;
+    private \App\Application\Scheduler\ScheduledJobConfigManagerInterface&Stub $jobConfig;
     private MockClock $clock;
     private Company $company;
     private Location $hq;
@@ -58,11 +58,11 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->dispatcher = $this->createMock(NotificationDispatcherInterface::class);
-        $this->leaveRequestRepository = $this->createMock(LeaveRequestRepository::class);
-        $this->userRepository = $this->createMock(UserRepository::class);
-        $this->entityManager = $this->createMock(EntityManagerInterface::class);
-        $this->jobConfig = $this->createMock(\App\Application\Scheduler\ScheduledJobConfigManagerInterface::class);
+        $this->dispatcher = $this->createStub(NotificationDispatcherInterface::class);
+        $this->leaveRequestRepository = $this->createStub(LeaveRequestRepository::class);
+        $this->userRepository = $this->createStub(UserRepository::class);
+        $this->entityManager = $this->createStub(EntityManagerInterface::class);
+        $this->jobConfig = $this->createStub(\App\Application\Scheduler\ScheduledJobConfigManagerInterface::class);
         $this->jobConfig->method('isEnabled')->willReturn(true);
         $this->clock = new MockClock('2026-05-02 04:00:00', 'UTC');
 
@@ -116,20 +116,29 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
     #[Test]
     public function notifiesEachAdminPerEscalatedRequest(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $leaveRequestRepository = $this->createMock(LeaveRequestRepository::class);
+        $this->leaveRequestRepository = $leaveRequestRepository;
+        $userRepository = $this->createMock(UserRepository::class);
+        $this->userRepository = $userRepository;
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->entityManager = $entityManager;
+
         $request = $this->createPendingRequest('Jane Doe', 'EMP-0001');
         $adminA = $this->createAdmin('admin-a@acme.test');
         $adminB = $this->createAdmin('admin-b@acme.test');
 
-        $this->leaveRequestRepository->expects(self::once())
+        $leaveRequestRepository->expects(self::once())
             ->method('findPendingNeedingEscalation')
             ->willReturn([$request]);
-        $this->userRepository->expects(self::once())
+        $userRepository->expects(self::once())
             ->method('findActiveAdminsByCompany')
             ->with($this->company)
             ->willReturn([$adminA, $adminB]);
 
         $captured = [];
-        $this->dispatcher->expects(self::exactly(2))
+        $dispatcher->expects(self::exactly(2))
             ->method('dispatch')
             ->willReturnCallback(function (NotificationType $type, User $recipient, array $payload) use (&$captured) {
                 $captured[] = ['type' => $type, 'recipient' => $recipient, 'payload' => $payload];
@@ -137,7 +146,7 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
                 return $this->createStub(\App\Domain\Entity\Notification::class);
             });
         // One flush per request (before notifying) plus the final batch flush.
-        $this->entityManager->expects(self::exactly(2))->method('flush');
+        $entityManager->expects(self::exactly(2))->method('flush');
 
         ($this->createHandler())(new ApprovalEscalationCheckMessage());
 
@@ -158,6 +167,9 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
     #[Test]
     public function payloadIncludesDaysWaiting(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
         // Request requestedAt 2026-04-25 09:00, now 2026-05-02 04:00 → 7 calendar days
         // (April has 30 days: 25→26→27→28→29→30→01→02).
         $request = $this->createPendingRequest('Jane Doe', 'EMP-0001');
@@ -168,7 +180,7 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
         $this->userRepository->method('findActiveAdminsByCompany')->willReturn([$admin]);
 
         $capturedPayload = null;
-        $this->dispatcher->expects(self::once())
+        $dispatcher->expects(self::once())
             ->method('dispatch')
             ->willReturnCallback(function (NotificationType $type, User $recipient, array $payload) use (&$capturedPayload) {
                 $capturedPayload = $payload;
@@ -211,13 +223,16 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
     #[Test]
     public function skipsRequestsWhenCompanyHasNoActiveAdmins(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
         $request = $this->createPendingRequest('Jane Doe', 'EMP-0001');
 
         $this->leaveRequestRepository->method('findPendingNeedingEscalation')
             ->willReturn([$request]);
         $this->userRepository->method('findActiveAdminsByCompany')->willReturn([]);
 
-        $this->dispatcher->expects(self::never())->method('dispatch');
+        $dispatcher->expects(self::never())->method('dispatch');
 
         ($this->createHandler())(new ApprovalEscalationCheckMessage());
 
@@ -229,8 +244,11 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
     #[Test]
     public function passesNowToRepositoryQuery(): void
     {
+        $leaveRequestRepository = $this->createMock(LeaveRequestRepository::class);
+        $this->leaveRequestRepository = $leaveRequestRepository;
+
         $captured = null;
-        $this->leaveRequestRepository->expects(self::once())
+        $leaveRequestRepository->expects(self::once())
             ->method('findPendingNeedingEscalation')
             ->willReturnCallback(static function (\DateTimeImmutable $now) use (&$captured): array {
                 $captured = $now;
@@ -247,13 +265,22 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
     #[Test]
     public function handlesEmptyResultGracefully(): void
     {
-        $this->leaveRequestRepository->expects(self::once())
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $leaveRequestRepository = $this->createMock(LeaveRequestRepository::class);
+        $this->leaveRequestRepository = $leaveRequestRepository;
+        $userRepository = $this->createMock(UserRepository::class);
+        $this->userRepository = $userRepository;
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->entityManager = $entityManager;
+
+        $leaveRequestRepository->expects(self::once())
             ->method('findPendingNeedingEscalation')
             ->willReturn([]);
 
-        $this->userRepository->expects(self::never())->method('findActiveAdminsByCompany');
-        $this->dispatcher->expects(self::never())->method('dispatch');
-        $this->entityManager->expects(self::once())->method('flush');
+        $userRepository->expects(self::never())->method('findActiveAdminsByCompany');
+        $dispatcher->expects(self::never())->method('dispatch');
+        $entityManager->expects(self::once())->method('flush');
 
         ($this->createHandler())(new ApprovalEscalationCheckMessage());
     }
@@ -293,6 +320,10 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
     #[Test]
     public function aFailedFlushAbortsTheBatchAndRecordsTheFailure(): void
     {
+        $jobConfig = $this->createMock(\App\Application\Scheduler\ScheduledJobConfigManagerInterface::class);
+        $jobConfig->method('isEnabled')->willReturn(true);
+        $this->jobConfig = $jobConfig;
+
         $request = $this->createPendingRequest('Jane Doe', 'EMP-0001');
         $admin = $this->createAdmin('admin@acme.test');
 
@@ -302,7 +333,7 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
         $this->entityManager->method('flush')
             ->willThrowException(new \Doctrine\ORM\OptimisticLockException('stale', null));
 
-        $this->jobConfig->expects(self::once())->method('markRun')
+        $jobConfig->expects(self::once())->method('markRun')
             ->with(
                 ApprovalEscalationCheckHandler::JOB_NAME,
                 \App\Domain\Enum\ScheduledJobRunStatus::Failure,
@@ -317,6 +348,9 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
     #[Test]
     public function keepsEarlierRequestsAndStopsBatchAfterFailedFlush(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+
         $first = $this->createPendingRequest('Jane Doe', 'EMP-0001');
         $second = $this->createPendingRequest('John Roe', 'EMP-0002');
         $third = $this->createPendingRequest('Max Moe', 'EMP-0003');
@@ -336,7 +370,7 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
         );
 
         // The third request is never touched: the second flush failed.
-        $this->dispatcher->expects(self::exactly(2))->method('dispatch')
+        $dispatcher->expects(self::exactly(2))->method('dispatch')
             ->willReturn($this->createStub(\App\Domain\Entity\Notification::class));
 
         try {
@@ -352,6 +386,11 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
     #[Test]
     public function secondRunDoesNotNotifyAlreadyMarkedRequests(): void
     {
+        $dispatcher = $this->createMock(NotificationDispatcherInterface::class);
+        $this->dispatcher = $dispatcher;
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $this->entityManager = $entityManager;
+
         $request = $this->createPendingRequest('Jane Doe', 'EMP-0001');
         $admin = $this->createAdmin('admin@acme.test');
 
@@ -361,10 +400,10 @@ final class ApprovalEscalationCheckHandlerTest extends TestCase
         );
         $this->userRepository->method('findActiveAdminsByCompany')->willReturn([$admin]);
 
-        $this->dispatcher->expects(self::once())->method('dispatch')
+        $dispatcher->expects(self::once())->method('dispatch')
             ->willReturn($this->createStub(\App\Domain\Entity\Notification::class));
         // Run 1: one flush for the request plus the final flush. Run 2: final flush only.
-        $this->entityManager->expects(self::exactly(3))->method('flush');
+        $entityManager->expects(self::exactly(3))->method('flush');
 
         $handler = $this->createHandler();
         $handler(new ApprovalEscalationCheckMessage());
