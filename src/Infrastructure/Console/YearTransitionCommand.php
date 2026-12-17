@@ -67,7 +67,7 @@ final class YearTransitionCommand extends Command
         $yearOption = $input->getOption('year');
         if (null === $yearOption) {
             $sourceYear = (int) (new \DateTimeImmutable())->format('Y') - 1;
-        } elseif (\is_string($yearOption) && 1 === preg_match('/^[1-9]\d{3}$/', $yearOption)) {
+        } elseif (\is_string($yearOption) && 1 === preg_match('/^[1-9]\d{3}\z/', $yearOption)) {
             $sourceYear = (int) $yearOption;
         } else {
             $io->error('The --year option must be a four-digit year, e.g. 2026.');

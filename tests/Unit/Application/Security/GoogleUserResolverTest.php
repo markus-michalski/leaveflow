@@ -152,7 +152,16 @@ final class GoogleUserResolverTest extends TestCase
 
         $this->expectException(CustomUserMessageAuthenticationException::class);
         $this->expectExceptionMessage('google_missing_account_id');
-        $resolver->resolve(new GoogleUser($profile));
+        // GoogleUser::getId() warns on a missing key; under APP_DEBUG that becomes
+        // an exception and the login would fail with a 500 instead of the message.
+        set_error_handler(static function (int $level, string $message): never {
+            throw new \ErrorException($message, 0, $level);
+        });
+        try {
+            $resolver->resolve(new GoogleUser($profile));
+        } finally {
+            restore_error_handler();
+        }
     }
 
     #[Test]

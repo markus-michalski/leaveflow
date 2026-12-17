@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Integration\Webhook;
 
+use App\Application\Notification\Slack\SlackNotifierInterface;
 use App\Application\Security\EncryptionServiceInterface;
 use App\Domain\Entity\AbsenceType;
 use App\Domain\Entity\Company;
@@ -75,6 +76,52 @@ final class SlackInteractiveControllerTest extends WebTestCase
         $this->post([
             'type' => 'block_actions',
             'user' => ['id' => self::LEAD_SLACK_ID],
+            'actions' => [['action_id' => 'reject:'.$this->pending->getId()]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(LeaveRequestStatus::Rejected, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function approvalReplacesTheOriginalSlackMessage(): void
+    {
+        $notifier = $this->createMock(SlackNotifierInterface::class);
+        $notifier->expects(self::once())->method('sendResponseUrl')->with(
+            'https://hooks.slack.test/r/1',
+            self::callback(static fn (array $payload): bool => true === ($payload['replace_original'] ?? null)
+                && \is_string($payload['text'] ?? null)
+                && str_contains($payload['text'], 'Genehmigt')
+                && str_contains($payload['text'], 'Max Lead')),
+        );
+        $this->useNotifier($notifier);
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'response_url' => 'https://hooks.slack.test/r/1',
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(LeaveRequestStatus::Approved, $this->reloadedStatus());
+    }
+
+    #[Test]
+    public function rejectionReplacesTheOriginalSlackMessage(): void
+    {
+        $notifier = $this->createMock(SlackNotifierInterface::class);
+        $notifier->expects(self::once())->method('sendResponseUrl')->with(
+            'https://hooks.slack.test/r/2',
+            self::callback(static fn (array $payload): bool => \is_string($payload['text'] ?? null)
+                && str_contains($payload['text'], 'Abgelehnt')),
+        );
+        $this->useNotifier($notifier);
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'response_url' => 'https://hooks.slack.test/r/2',
             'actions' => [['action_id' => 'reject:'.$this->pending->getId()]],
         ]);
 
@@ -178,6 +225,12 @@ final class SlackInteractiveControllerTest extends WebTestCase
             'HTTP_X_SLACK_REQUEST_TIMESTAMP' => $timestamp,
             'HTTP_X_SLACK_SIGNATURE' => $signature,
         ], $body);
+    }
+
+    private function useNotifier(SlackNotifierInterface $notifier): void
+    {
+        $this->client->disableReboot();
+        self::getContainer()->set(SlackNotifierInterface::class, $notifier);
     }
 
     private function reloadedStatus(): LeaveRequestStatus

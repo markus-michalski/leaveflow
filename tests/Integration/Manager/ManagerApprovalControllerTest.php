@@ -206,8 +206,15 @@ final class ManagerApprovalControllerTest extends WebTestCase
 
         self::assertResponseRedirects('/manager/approvals');
 
+        $requestId = $request->getId();
         $this->em->clear();
-        $entry = $this->em->getRepository(LeaveRequestAuditEntry::class)->findOneBy(['transition' => 'deny_cancel']);
+        $reloaded = $this->em->find(LeaveRequest::class, $requestId);
+        self::assertNotNull($reloaded);
+        self::assertSame(LeaveRequestStatus::Approved, $reloaded->getStatus());
+        $entry = $this->em->getRepository(LeaveRequestAuditEntry::class)->findOneBy([
+            'leaveRequest' => $reloaded,
+            'transition' => 'deny_cancel',
+        ]);
         self::assertNotNull($entry);
         self::assertSame('Projektphase, Urlaub bleibt bestehen', $entry->getReason());
     }

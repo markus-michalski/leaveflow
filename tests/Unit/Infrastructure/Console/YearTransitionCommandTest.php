@@ -102,6 +102,7 @@ final class YearTransitionCommandTest extends TestCase
         yield 'two digits' => ['25'];
         yield 'negative' => ['-2025'];
         yield 'empty' => [''];
+        yield 'trailing newline' => ["2025\n"];
     }
 
     #[Test]
