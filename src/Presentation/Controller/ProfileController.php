@@ -14,10 +14,10 @@ declare(strict_types=1);
 namespace App\Presentation\Controller;
 
 use App\Application\Entitlement\EntitlementBalanceReader;
+use App\Application\Security\UserAccountService;
 use App\Domain\Entity\User;
 use App\Domain\Repository\EmployeeRepository;
 use App\Presentation\Form\ProfileLocaleFormType;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -33,7 +33,7 @@ final class ProfileController extends AbstractController
         private readonly EmployeeRepository $employeeRepository,
         private readonly EntitlementBalanceReader $balanceReader,
         private readonly ClockInterface $clock,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly UserAccountService $accounts,
         private readonly TranslatorInterface $translator,
     ) {
     }
@@ -61,11 +61,7 @@ final class ProfileController extends AbstractController
         // actually have absences to surface) see the section in the template.
         $icalToken = null;
         if (null !== $employee) {
-            $existed = null !== $user->getIcalToken();
-            $icalToken = $user->ensureIcalToken();
-            if (!$existed) {
-                $this->entityManager->flush();
-            }
+            $icalToken = $this->accounts->ensureIcalToken($user);
         }
 
         $localeForm = $this->createForm(ProfileLocaleFormType::class, ['locale' => $user->getLocale()]);
@@ -95,8 +91,7 @@ final class ProfileController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             /** @var string|null $locale */
             $locale = $form->get('locale')->getData();
-            $user->setLocale($locale);
-            $this->entityManager->flush();
+            $this->accounts->changeLocale($user, $locale);
 
             $this->addFlash('success', $this->translator->trans('profile.locale.flash.saved'));
         }
@@ -115,8 +110,7 @@ final class ProfileController extends AbstractController
             throw $this->createAccessDeniedException();
         }
 
-        $user->resetIcalToken();
-        $this->entityManager->flush();
+        $this->accounts->resetIcalToken($user);
 
         $this->addFlash('success', $this->translator->trans('profile.ical.flash.reset'));
 

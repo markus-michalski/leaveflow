@@ -99,8 +99,8 @@ cs-fix: ## PHP-CS-Fixer apply fixes
 	$(EXEC) vendor/bin/php-cs-fixer fix
 
 .PHONY: deptrac
-deptrac: ## Deptrac architecture check
-	$(EXEC) vendor/bin/deptrac analyse --no-progress
+deptrac: ## Deptrac architecture check (fails on violations and uncovered dependencies)
+	$(EXEC) vendor/bin/deptrac analyse --no-progress --report-uncovered --fail-on-uncovered
 
 .PHONY: audit
 audit: ## composer audit against the lock file

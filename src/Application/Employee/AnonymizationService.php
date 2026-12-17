@@ -21,8 +21,8 @@ use Symfony\Component\Clock\ClockInterface;
 
 /**
  * Executes DSGVO data anonymization for former employees whose retention
- * period has expired. The caller owns the surrounding transaction and must
- * call flush() after this method returns.
+ * period has expired. {@see anonymizeInTransaction()} is the complete use
+ * case; {@see anonymize()} leaves the transaction and the flush to the caller.
  */
 final readonly class AnonymizationService
 {
@@ -31,6 +31,22 @@ final readonly class AnonymizationService
         private EntityManagerInterface $entityManager,
         private ClockInterface $clock,
     ) {
+    }
+
+    /**
+     * Anonymizes the employee inside its own transaction and commits it.
+     * The row lock taken by {@see anonymize()} only holds inside that
+     * transaction. On any exception the transaction is rolled back and the
+     * exception is rethrown.
+     *
+     * @throws \LogicException on precondition failure
+     * @throws AnonymizationNotDueException when retention period has not elapsed
+     */
+    public function anonymizeInTransaction(Employee $employee): void
+    {
+        $this->entityManager->wrapInTransaction(function () use ($employee): void {
+            $this->anonymize($employee);
+        });
     }
 
     /**

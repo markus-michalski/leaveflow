@@ -13,11 +13,11 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\My;
 
+use App\Application\Notification\NotificationInboxService;
 use App\Domain\Entity\Notification;
 use App\Domain\Entity\User;
 use App\Domain\Enum\NotificationType;
 use App\Domain\Repository\NotificationRepository;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\HttpFoundation\Request;
@@ -46,7 +46,7 @@ final class MyNotificationsController extends AbstractController
 
     public function __construct(
         private readonly NotificationRepository $notificationRepository,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly NotificationInboxService $inbox,
         private readonly ClockInterface $clock,
     ) {
     }
@@ -82,8 +82,7 @@ final class MyNotificationsController extends AbstractController
 
         $this->assertCsrf($request, 'notification-read-'.$id);
 
-        $notification->markAsRead($this->clock->now());
-        $this->entityManager->flush();
+        $this->inbox->markAsRead($notification);
 
         // If the notification deeplinks to a related entity, jump straight
         // there — the user's intent on clicking is to see the source.
@@ -115,8 +114,7 @@ final class MyNotificationsController extends AbstractController
 
         $this->assertCsrf($request, 'notification-delete-'.$id);
 
-        $this->entityManager->remove($notification);
-        $this->entityManager->flush();
+        $this->inbox->delete($notification);
 
         return $this->redirectToRoute('app_my_notification_index');
     }

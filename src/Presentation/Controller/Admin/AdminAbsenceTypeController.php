@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Admin\AbsenceTypeAdminService;
 use App\Application\Input\InputValue;
 use App\Domain\Entity\AbsenceType;
 use App\Domain\Entity\Company;
@@ -20,7 +21,6 @@ use App\Domain\Repository\AbsenceTypeRepository;
 use App\Domain\Repository\CompanyRepository;
 use App\Presentation\Form\AbsenceTypeFormType;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\HttpFoundation\Request;
@@ -36,7 +36,7 @@ final class AdminAbsenceTypeController extends AbstractController
     public function __construct(
         private readonly AbsenceTypeRepository $repository,
         private readonly CompanyRepository $companyRepository,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly AbsenceTypeAdminService $absenceTypes,
         private readonly TranslatorInterface $translator,
     ) {
     }
@@ -78,8 +78,7 @@ final class AdminAbsenceTypeController extends AbstractController
                     $deducts ? $bucket : null,
                     illnessTracking: (bool) $form->get('illnessTracking')->getData(),
                 );
-                $this->entityManager->persist($entry);
-                $this->entityManager->flush();
+                $this->absenceTypes->create($entry);
             } catch (UniqueConstraintViolationException) {
                 $form->addError(new FormError(
                     $this->translator->trans('admin.absence_types.flash.duplicate')
@@ -143,7 +142,7 @@ final class AdminAbsenceTypeController extends AbstractController
                     $entry->deactivate();
                 }
 
-                $this->entityManager->flush();
+                $this->absenceTypes->save($entry);
             } catch (UniqueConstraintViolationException) {
                 $form->addError(new FormError(
                     $this->translator->trans('admin.absence_types.flash.duplicate')
@@ -192,7 +191,7 @@ final class AdminAbsenceTypeController extends AbstractController
             $flashKey = 'admin.absence_types.flash.activated';
         }
 
-        $this->entityManager->flush();
+        $this->absenceTypes->save($entry);
         $this->addFlash('success', $this->translator->trans($flashKey));
 
         return $this->redirectToRoute('app_admin_absence_type_index');
@@ -206,8 +205,7 @@ final class AdminAbsenceTypeController extends AbstractController
             throw $this->createAccessDeniedException('Invalid CSRF token.');
         }
 
-        $this->entityManager->remove($entry);
-        $this->entityManager->flush();
+        $this->absenceTypes->delete($entry);
 
         $this->addFlash('success', $this->translator->trans('admin.absence_types.flash.deleted'));
 

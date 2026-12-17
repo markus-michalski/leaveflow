@@ -13,12 +13,9 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller;
 
+use App\Application\Onboarding\InitialSetupService;
 use App\Application\Onboarding\SystemRequirementsChecker;
-use App\Application\Security\UserProvisioningService;
-use App\Domain\Entity\Company;
-use App\Domain\Enum\UserRole;
 use App\Domain\Repository\CompanyRepository;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -40,10 +37,9 @@ final class SetupController extends AbstractController
 {
     public function __construct(
         private readonly CompanyRepository $companyRepository,
-        private readonly EntityManagerInterface $entityManager,
         private readonly TranslatorInterface $translator,
         private readonly SystemRequirementsChecker $requirementsChecker,
-        private readonly UserProvisioningService $userProvisioning,
+        private readonly InitialSetupService $initialSetup,
     ) {
     }
 
@@ -99,10 +95,7 @@ final class SetupController extends AbstractController
             }
 
             if ([] === $errors) {
-                $company = new Company($submitted['companyName']);
-                $this->entityManager->persist($company);
-                $this->userProvisioning->provisionLocal($company, $submitted['adminEmail'], UserRole::Admin, $adminPassword);
-                $this->entityManager->flush();
+                $this->initialSetup->setUp($submitted['companyName'], $submitted['adminEmail'], $adminPassword);
 
                 return $this->redirectToRoute('app_setup_done');
             }

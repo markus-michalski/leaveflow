@@ -13,11 +13,10 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\My;
 
-use App\Domain\Entity\NotificationPreference;
+use App\Application\Notification\NotificationPreferenceService;
 use App\Domain\Entity\User;
 use App\Domain\Enum\NotificationType;
 use App\Domain\Repository\NotificationPreferenceRepository;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -41,7 +40,7 @@ final class MyNotificationPreferencesController extends AbstractController
 {
     public function __construct(
         private readonly NotificationPreferenceRepository $preferences,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly NotificationPreferenceService $preferenceService,
         private readonly AuthorizationCheckerInterface $authorizationChecker,
         private readonly TranslatorInterface $translator,
     ) {
@@ -67,7 +66,6 @@ final class MyNotificationPreferencesController extends AbstractController
         }
 
         $user = $this->resolveUser();
-        $existing = $this->preferences->findAllForUserKeyedByType($user);
 
         // Form posts as `email[<type.value>] = "1"` for each checked box.
         // Unchecked boxes don't post — absence means opted-out.
@@ -78,14 +76,12 @@ final class MyNotificationPreferencesController extends AbstractController
         // POST that smuggles a type outside that set (e.g. a manager
         // tampering with EscalationTriggered) gets silently ignored —
         // the omitted type just keeps whatever state it had.
+        $emailEnabledByType = [];
         foreach ($this->visibleTypes() as $type) {
-            $wantEnabled = isset($submitted[$type->value]) && '1' === $submitted[$type->value];
-            $pref = $existing[$type->value] ?? null;
-
-            $this->applyToggle($user, $type, $pref, $wantEnabled);
+            $emailEnabledByType[$type->value] = isset($submitted[$type->value]) && '1' === $submitted[$type->value];
         }
 
-        $this->entityManager->flush();
+        $this->preferenceService->saveEmailChoices($user, $emailEnabledByType);
         $this->addFlash(
             'success',
             $this->translator->trans('notifications.preferences.saved', [], 'notifications'),
@@ -107,36 +103,6 @@ final class MyNotificationPreferencesController extends AbstractController
         }
 
         return $visible;
-    }
-
-    private function applyToggle(
-        User $user,
-        NotificationType $type,
-        ?NotificationPreference $existing,
-        bool $wantEnabled,
-    ): void {
-        if ($wantEnabled) {
-            // Default state is enabled; only update if a row already exists
-            // and currently says disabled.
-            if (null !== $existing && !$existing->isEmailEnabled()) {
-                $existing->enableEmail();
-            }
-
-            return;
-        }
-
-        // User wants disabled — must persist a row to override the default.
-        if (null === $existing) {
-            $pref = new NotificationPreference($user, $type);
-            $pref->disableEmail();
-            $this->entityManager->persist($pref);
-
-            return;
-        }
-
-        if ($existing->isEmailEnabled()) {
-            $existing->disableEmail();
-        }
     }
 
     private function resolveUser(): User

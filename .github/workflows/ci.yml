@@ -67,7 +67,7 @@ jobs:
         run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress --error-format=github
 
       - name: Deptrac
-        run: vendor/bin/deptrac analyse --no-progress
+        run: vendor/bin/deptrac analyse --no-progress --report-uncovered --fail-on-uncovered
 
       - name: Smoke tests (container, Twig, translations, mapping)
         run: |

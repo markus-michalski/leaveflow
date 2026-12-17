@@ -13,12 +13,12 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Admin\CompanySettingsService;
 use App\Application\Security\EncryptionServiceInterface;
 use App\Application\Validator\ValidLdapFilter;
 use App\Domain\Entity\Company;
 use App\Domain\Repository\CompanyRepository;
 use App\Presentation\Form\CompanyProfileFormType;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Filesystem\Filesystem;
@@ -40,7 +40,7 @@ final class AdminCompanySettingsController extends AbstractController
 
     public function __construct(
         private readonly CompanyRepository $companyRepository,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly CompanySettingsService $settings,
         private readonly TranslatorInterface $translator,
         private readonly ClockInterface $clock,
         private readonly SluggerInterface $slugger,
@@ -73,7 +73,7 @@ final class AdminCompanySettingsController extends AbstractController
                 }
             }
 
-            $this->entityManager->flush();
+            $this->settings->save($company);
             $this->addFlash('success', $this->translator->trans('admin.company_settings.flash.profile_saved'));
 
             return $this->redirectToRoute('app_admin_company_settings_index');
@@ -96,7 +96,7 @@ final class AdminCompanySettingsController extends AbstractController
         $company = $this->requireCompany();
         $this->removeLogo($company->getLogoPath());
         $company->setLogoPath(null);
-        $this->entityManager->flush();
+        $this->settings->save($company);
 
         $this->addFlash('success', $this->translator->trans('admin.company_settings.flash.logo_removed'));
 
@@ -115,7 +115,7 @@ final class AdminCompanySettingsController extends AbstractController
 
         if (!$enable) {
             $company->disableTwoFactorRequirement();
-            $this->entityManager->flush();
+            $this->settings->save($company);
             $this->addFlash('success', $this->translator->trans('admin.company_settings.flash.2fa_disabled'));
 
             return $this->redirectToRoute('app_admin_company_settings_index');
@@ -145,7 +145,7 @@ final class AdminCompanySettingsController extends AbstractController
             return $this->redirectToRoute('app_admin_company_settings_index');
         }
 
-        $this->entityManager->flush();
+        $this->settings->save($company);
         $this->addFlash('success', $this->translator->trans('admin.company_settings.flash.2fa_enabled', [
             '%date%' => $enforcedFrom->format('d.m.Y'),
         ]));
@@ -172,7 +172,7 @@ final class AdminCompanySettingsController extends AbstractController
         $rawDomain = trim((string) $request->request->get('hosted_domain', ''));
         $company->setGoogleOAuthHostedDomain('' === $rawDomain ? null : $rawDomain);
 
-        $this->entityManager->flush();
+        $this->settings->save($company);
 
         $key = $enable
             ? 'admin.company_settings.flash.google_oauth_enabled'
@@ -201,7 +201,7 @@ final class AdminCompanySettingsController extends AbstractController
         $rawTenantId = trim((string) $request->request->get('tenant_id', ''));
         $company->setEntraOAuthTenantId('' === $rawTenantId ? null : $rawTenantId);
 
-        $this->entityManager->flush();
+        $this->settings->save($company);
 
         $key = $enable
             ? 'admin.company_settings.flash.entra_oauth_enabled'
@@ -237,7 +237,7 @@ final class AdminCompanySettingsController extends AbstractController
             $company->disableTeams();
         }
 
-        $this->entityManager->flush();
+        $this->settings->save($company);
 
         $key = $enable
             ? 'admin.company_settings.flash.teams_enabled'
@@ -274,7 +274,7 @@ final class AdminCompanySettingsController extends AbstractController
             $company->disableSlack();
         }
 
-        $this->entityManager->flush();
+        $this->settings->save($company);
 
         $key = $enable
             ? 'admin.company_settings.flash.slack_enabled'
@@ -334,7 +334,7 @@ final class AdminCompanySettingsController extends AbstractController
         $company->setLdapGroupManagerDn($groupManagerDn);
         $company->setLdapGroupAdminDn($groupAdminDn);
 
-        $this->entityManager->flush();
+        $this->settings->save($company);
 
         $key = $enable
             ? 'admin.company_settings.flash.ldap_enabled'

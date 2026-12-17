@@ -13,13 +13,13 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Admin\BlackoutPeriodAdminService;
 use App\Domain\Entity\BlackoutPeriod;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Department;
 use App\Domain\Repository\BlackoutPeriodRepository;
 use App\Domain\Repository\CompanyRepository;
 use App\Presentation\Form\BlackoutPeriodType;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Form\FormError;
@@ -40,7 +40,7 @@ final class AdminBlackoutPeriodController extends AbstractController
     public function __construct(
         private readonly BlackoutPeriodRepository $repository,
         private readonly CompanyRepository $companyRepository,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly BlackoutPeriodAdminService $periods,
         private readonly TranslatorInterface $translator,
         private readonly ClockInterface $clock,
     ) {
@@ -84,8 +84,7 @@ final class AdminBlackoutPeriodController extends AbstractController
                 ], new Response('', Response::HTTP_UNPROCESSABLE_ENTITY));
             }
 
-            $this->entityManager->persist($period);
-            $this->entityManager->flush();
+            $this->periods->create($period);
 
             $this->addFlash('success', $this->translator->trans('admin.blackout_periods.flash.created'));
 
@@ -134,7 +133,7 @@ final class AdminBlackoutPeriodController extends AbstractController
                 ], new Response('', Response::HTTP_UNPROCESSABLE_ENTITY));
             }
 
-            $this->entityManager->flush();
+            $this->periods->save($period);
 
             $this->addFlash('success', $this->translator->trans('admin.blackout_periods.flash.updated'));
 
@@ -159,8 +158,7 @@ final class AdminBlackoutPeriodController extends AbstractController
             throw $this->createAccessDeniedException('Invalid CSRF token.');
         }
 
-        $this->entityManager->remove($period);
-        $this->entityManager->flush();
+        $this->periods->delete($period);
 
         $this->addFlash('success', $this->translator->trans('admin.blackout_periods.flash.deleted'));
 

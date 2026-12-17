@@ -34,8 +34,10 @@ use Symfony\Component\Clock\ClockInterface;
  *  4. write an audit entry (transition = "admin_type_change", reason required)
  *  5. dispatch in-app + email notification to the request owner
  *
- * Persist-only convention: the caller flushes. On any thrown exception the
- * caller MUST NOT flush so partial in-memory mutations don't reach the DB.
+ * The service flushes once at the end, after the audit entry and the
+ * notification. On any thrown exception nothing is flushed, so partial
+ * in-memory mutations don't reach the DB. A concurrent change surfaces from
+ * that flush as {@see \Doctrine\ORM\OptimisticLockException}.
  *
  * Restricted to {@see LeaveRequestStatus::Approved} requests — Pending has
  * no booking to rebalance, Recorded/Cancelled/Rejected don't affect balance.
@@ -103,23 +105,24 @@ final readonly class AdminTypeChangeService
 
         // 5. Notify the employee (silent skip if no User account).
         $recipient = $request->getEmployee()->getUser();
-        if (null === $recipient) {
-            return;
+        if (null !== $recipient) {
+            $this->dispatcher->dispatch(
+                NotificationType::AdminTypeChange,
+                $recipient,
+                [
+                    'oldTypeName' => $oldType->getName(),
+                    'newTypeName' => $newType->getName(),
+                    'startDate' => $request->getStartDate()->format('d.m.Y'),
+                    'endDate' => $request->getEndDate()->format('d.m.Y'),
+                    'adminName' => $admin?->getFullName() ?? 'Administrator',
+                    'reason' => $reason,
+                ],
+                'leave_request',
+                $request->getId(),
+            );
         }
 
-        $this->dispatcher->dispatch(
-            NotificationType::AdminTypeChange,
-            $recipient,
-            [
-                'oldTypeName' => $oldType->getName(),
-                'newTypeName' => $newType->getName(),
-                'startDate' => $request->getStartDate()->format('d.m.Y'),
-                'endDate' => $request->getEndDate()->format('d.m.Y'),
-                'adminName' => $admin?->getFullName() ?? 'Administrator',
-                'reason' => $reason,
-            ],
-            'leave_request',
-            $request->getId(),
-        );
+        // 6. Write everything in one flush.
+        $this->entityManager->flush();
     }
 }

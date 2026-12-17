@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
-use App\Application\Security\UserProvisioningService;
+use App\Application\Admin\UserAdminService;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\User;
 use App\Domain\Enum\UserRole;
@@ -21,7 +21,6 @@ use App\Domain\Repository\CompanyRepository;
 use App\Domain\Repository\ResetPasswordRequestRepository;
 use App\Domain\Repository\UserRepository;
 use App\Presentation\Form\AdminUserType;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -40,11 +39,10 @@ final class AdminUserController extends AbstractController
         private readonly UserRepository $userRepository,
         private readonly CompanyRepository $companyRepository,
         private readonly ResetPasswordRequestRepository $resetPasswordRequestRepository,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly UserAdminService $users,
         private readonly ResetPasswordHelperInterface $resetPasswordHelper,
         private readonly MailerInterface $mailer,
         private readonly TranslatorInterface $translator,
-        private readonly UserProvisioningService $userProvisioning,
     ) {
     }
 
@@ -105,11 +103,9 @@ final class AdminUserController extends AbstractController
             /** @var string $email */
             $email = $form->get('email')->getData();
 
-            $user = $this->userProvisioning->provisionLocal($company, $email, $user->getRole());
             /** @var string|null $locale */
             $locale = $form->get('locale')->getData();
-            $user->setLocale($locale);
-            $this->entityManager->flush();
+            $user = $this->users->invite($company, $email, $user->getRole(), $locale);
 
             $this->sendInvitationEmail($user);
 
@@ -136,7 +132,7 @@ final class AdminUserController extends AbstractController
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            $this->entityManager->flush();
+            $this->users->save($user);
 
             $this->addFlash(
                 'success',
@@ -168,7 +164,7 @@ final class AdminUserController extends AbstractController
             $flashKey = 'admin.users.flash.activated';
         }
 
-        $this->entityManager->flush();
+        $this->users->save($user);
 
         $this->addFlash(
             'success',
@@ -189,7 +185,7 @@ final class AdminUserController extends AbstractController
         // 2FA for a user. The user has to enable it again on next login;
         // the company-pflicht banner pushes them there automatically.
         $user->disableTotp();
-        $this->entityManager->flush();
+        $this->users->save($user);
 
         $this->addFlash(
             'success',

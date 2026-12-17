@@ -13,9 +13,8 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Profile;
 
-use App\Application\TwoFactor\BackupCodeGenerator;
+use App\Application\TwoFactor\TwoFactorEnrollmentService;
 use App\Domain\Entity\User;
-use Doctrine\ORM\EntityManagerInterface;
 use Endroid\QrCode\Builder\Builder;
 use Endroid\QrCode\Encoding\Encoding;
 use Endroid\QrCode\ErrorCorrectionLevel;
@@ -36,8 +35,7 @@ final class TwoFactorController extends AbstractController
 
     public function __construct(
         private readonly TotpAuthenticatorInterface $totpAuthenticator,
-        private readonly BackupCodeGenerator $codeGenerator,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly TwoFactorEnrollmentService $enrollment,
         private readonly TranslatorInterface $translator,
     ) {
     }
@@ -116,18 +114,13 @@ final class TwoFactorController extends AbstractController
         }
 
         $code = trim((string) $request->request->get('code'));
-        $user->setTotpSecret($candidate);
-        if (!$this->totpAuthenticator->checkCode($user, $code)) {
-            $user->setTotpSecret(null);
-            $this->entityManager->detach($user);
+        $bundle = $this->enrollment->confirm($user, $candidate, $code);
+        if (null === $bundle) {
             $this->addFlash('error', $this->translator->trans('profile.2fa.flash.code_invalid'));
 
             return $this->redirectToRoute('app_profile_2fa_setup');
         }
 
-        $bundle = $this->codeGenerator->generate(10);
-        $user->enableTotp($candidate, $bundle->hashedCodes);
-        $this->entityManager->flush();
         $session->remove('2fa_setup_secret');
 
         // The plaintext codes hop through the session to the next page
@@ -174,15 +167,12 @@ final class TwoFactorController extends AbstractController
         }
 
         $code = trim((string) $request->request->get('code'));
-        if (!$this->totpAuthenticator->checkCode($user, $code)) {
+        $bundle = $this->enrollment->regenerateBackupCodes($user, $code);
+        if (null === $bundle) {
             $this->addFlash('error', $this->translator->trans('profile.2fa.flash.code_invalid'));
 
             return $this->redirectToRoute('app_profile');
         }
-
-        $bundle = $this->codeGenerator->generate(10);
-        $user->replaceBackupCodes($bundle->hashedCodes);
-        $this->entityManager->flush();
 
         $request->getSession()->set(self::CODES_SESSION_KEY, $bundle->plaintextCodes);
 
@@ -202,14 +192,11 @@ final class TwoFactorController extends AbstractController
         }
 
         $code = trim((string) $request->request->get('code'));
-        if (!$this->totpAuthenticator->checkCode($user, $code)) {
+        if (!$this->enrollment->disable($user, $code)) {
             $this->addFlash('error', $this->translator->trans('profile.2fa.flash.code_invalid'));
 
             return $this->redirectToRoute('app_profile');
         }
-
-        $user->disableTotp();
-        $this->entityManager->flush();
         $this->addFlash('success', $this->translator->trans('profile.2fa.flash.disabled'));
 
         return $this->redirectToRoute('app_profile');

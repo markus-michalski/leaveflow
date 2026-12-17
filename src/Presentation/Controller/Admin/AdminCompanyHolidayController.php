@@ -13,13 +13,13 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Admin\CompanyHolidayAdminService;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\CompanyHoliday;
 use App\Domain\Repository\CompanyHolidayRepository;
 use App\Domain\Repository\CompanyRepository;
 use App\Presentation\Form\CompanyHolidayType;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -34,7 +34,7 @@ final class AdminCompanyHolidayController extends AbstractController
     public function __construct(
         private readonly CompanyHolidayRepository $repository,
         private readonly CompanyRepository $companyRepository,
-        private readonly EntityManagerInterface $entityManager,
+        private readonly CompanyHolidayAdminService $holidays,
         private readonly TranslatorInterface $translator,
     ) {
     }
@@ -64,8 +64,7 @@ final class AdminCompanyHolidayController extends AbstractController
 
             $entry = new CompanyHoliday($company, $date, $name);
             try {
-                $this->entityManager->persist($entry);
-                $this->entityManager->flush();
+                $this->holidays->create($entry);
             } catch (UniqueConstraintViolationException) {
                 $form->addError(new \Symfony\Component\Form\FormError(
                     $this->translator->trans('admin.holidays.company.flash.duplicate')
@@ -105,7 +104,7 @@ final class AdminCompanyHolidayController extends AbstractController
 
             $entry->update($date, $name);
             try {
-                $this->entityManager->flush();
+                $this->holidays->save($entry);
             } catch (UniqueConstraintViolationException) {
                 $form->addError(new \Symfony\Component\Form\FormError(
                     $this->translator->trans('admin.holidays.company.flash.duplicate')
@@ -138,8 +137,7 @@ final class AdminCompanyHolidayController extends AbstractController
             throw $this->createAccessDeniedException('Invalid CSRF token.');
         }
 
-        $this->entityManager->remove($entry);
-        $this->entityManager->flush();
+        $this->holidays->delete($entry);
 
         $this->addFlash('success', $this->translator->trans('admin.holidays.company.flash.deleted'));
 
