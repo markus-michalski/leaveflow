@@ -83,29 +83,6 @@ final class AfterFlushQueueTest extends TestCase
     }
 
     #[Test]
-    public function inDebugModeTheFirstFailureIsThrownAfterAllSendsHaveRun(): void
-    {
-        $queue = new AfterFlushQueue(null, true);
-        /** @var \ArrayObject<int, string> $calls */
-        $calls = new \ArrayObject();
-        $queue->defer(static function (): void {
-            throw new \RuntimeException('template missing');
-        });
-        $queue->defer(static function () use ($calls): void {
-            $calls[] = 'second';
-        });
-
-        try {
-            $queue->release();
-            self::fail('Debug mode must rethrow the failure.');
-        } catch (\RuntimeException $e) {
-            self::assertSame('template missing', $e->getMessage());
-        }
-
-        self::assertSame(['second'], $calls->getArrayCopy());
-    }
-
-    #[Test]
     public function aSendDeferredDuringReleaseWaitsForTheNextRelease(): void
     {
         $queue = new AfterFlushQueue();

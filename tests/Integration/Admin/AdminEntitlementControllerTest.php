@@ -645,6 +645,11 @@ final class AdminEntitlementControllerTest extends WebTestCase
         self::assertSame('2025-03-31', $reloaded->getExpiresAt()?->format('Y-m-d'));
     }
 
+    /**
+     * Guards the re-read before the delete. The lock itself (and a lock wait
+     * timeout) cannot be exercised on the shared test connection; the lock mode
+     * is checked in EntitlementDeletionServiceTest.
+     */
     #[Test]
     public function deletingAnEntitlementThatGotHoursBookedInTheMeantimeIsBlocked(): void
     {

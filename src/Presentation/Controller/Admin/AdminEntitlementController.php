@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace App\Presentation\Controller\Admin;
 
+use App\Application\Approval\ApprovalConflictException;
+use App\Application\Entitlement\EntitlementDeletionService;
 use App\Application\Input\InputValue;
 use App\Domain\Calculator\ProRataEntitlementCalculator;
 use App\Domain\Entity\Company;
@@ -29,7 +31,6 @@ use App\Presentation\Form\LeaveEntitlementExpiresAtFormType;
 use App\Presentation\Form\LeaveEntitlementFormType;
 use App\Presentation\Form\LeaveEntitlementGrantedHoursFormType;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
-use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -54,6 +55,7 @@ final class AdminEntitlementController extends AbstractController
         private readonly TranslatorInterface $translator,
         private readonly ClockInterface $clock,
         private readonly ProRataEntitlementCalculator $proRataCalculator,
+        private readonly EntitlementDeletionService $deletion,
     ) {
     }
 
@@ -396,23 +398,14 @@ final class AdminEntitlementController extends AbstractController
             throw $this->createAccessDeniedException();
         }
 
-        // Hard guard: deleting an entitlement that already booked hours would
-        // leave LeaveRequest.hoursUsed orphaned and silently corrupt balances.
-        // Force the admin to first reverse approvals (cancel + confirm_cancel)
-        // before the entitlement can go. Doctrine does not version-check a
-        // DELETE, so the row is locked and read again: an approval that booked
-        // hours since the page was loaded is seen here.
         $year = $entry->getYear();
-        $hoursUsed = $this->entityManager->wrapInTransaction(function () use ($entry): float {
-            $this->entityManager->refresh($entry, LockMode::PESSIMISTIC_WRITE);
-            if ($entry->getHoursUsed() > 0) {
-                return $entry->getHoursUsed();
-            }
+        try {
+            $hoursUsed = $this->deletion->deleteIfUnused($entry);
+        } catch (ApprovalConflictException) {
+            $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.conflict'));
 
-            $this->entityManager->remove($entry);
-
-            return 0.0;
-        });
+            return $this->redirectToRoute('app_admin_entitlement_index', ['year' => $year]);
+        }
 
         if ($hoursUsed > 0) {
             $this->addFlash('error', $this->translator->trans('admin.entitlements.flash.delete_blocked', [

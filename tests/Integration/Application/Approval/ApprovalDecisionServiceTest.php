@@ -275,6 +275,24 @@ final class ApprovalDecisionServiceTest extends KernelTestCase
     }
 
     #[Test]
+    public function aSendThatFailsAfterTheCommitDoesNotTurnTheSavedDecisionIntoAnError(): void
+    {
+        [$request, $manager] = $this->createPendingRequest();
+        $requestId = $request->getId();
+        $queue = self::getContainer()->get(AfterFlushQueue::class);
+        $queue->defer(static function (): void {
+            throw new \RuntimeException('mail server is down');
+        });
+
+        $this->service->approve($request, $manager);
+
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveRequest::class, $requestId);
+        self::assertNotNull($reloaded);
+        self::assertSame(LeaveRequestStatus::Approved, $reloaded->getStatus());
+    }
+
+    #[Test]
     public function messagesLeaveOnlyAfterTheTransactionHasCommitted(): void
     {
         [$request, $manager] = $this->createPendingRequest();
