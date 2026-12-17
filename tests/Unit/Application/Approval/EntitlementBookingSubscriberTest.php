@@ -34,7 +34,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
-use Symfony\Component\Workflow\Event\CompletedEvent;
+use Symfony\Component\Workflow\Event\TransitionEvent;
 use Symfony\Component\Workflow\Marking;
 use Symfony\Component\Workflow\Transition;
 
@@ -103,7 +103,7 @@ final class EntitlementBookingSubscriberTest extends TestCase
 
         $marking = new Marking(['approved' => 1]);
         $transition = new Transition('approve', 'pending', 'approved');
-        $event = new CompletedEvent(
+        $event = new TransitionEvent(
             subject: new \stdClass(),
             marking: $marking,
             transition: $transition,
@@ -125,13 +125,13 @@ final class EntitlementBookingSubscriberTest extends TestCase
         );
     }
 
-    /** @return CompletedEvent<LeaveRequest> */
-    private function buildEvent(string $name, string $from, string $to): CompletedEvent
+    /** @return TransitionEvent<LeaveRequest> */
+    private function buildEvent(string $name, string $from, string $to): TransitionEvent
     {
         $marking = new Marking([$to => 1]);
         $transition = new Transition($name, $from, $to);
 
-        return new CompletedEvent(
+        return new TransitionEvent(
             subject: $this->request,
             marking: $marking,
             transition: $transition,

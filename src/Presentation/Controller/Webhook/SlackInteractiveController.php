@@ -16,6 +16,7 @@ namespace App\Presentation\Controller\Webhook;
 use App\Application\Approval\ApprovalConflictException;
 use App\Application\Approval\ApprovalDecisionService;
 use App\Application\Approval\InvalidTransitionException;
+use App\Application\Entitlement\InsufficientEntitlementBalanceException;
 use App\Application\Input\InputValue;
 use App\Application\Leave\InsufficientLeaveBalanceException;
 use App\Application\Leave\LeaveRequestService;
@@ -165,6 +166,18 @@ final class SlackInteractiveController extends AbstractController
                         'text' => 'Dieser Antrag kann nicht mehr geändert werden.',
                     ]);
                 }
+            } catch (InsufficientEntitlementBalanceException) {
+                if ('' !== $responseUrl) {
+                    $this->notifier->sendResponseUrl($responseUrl, [
+                        'replace_original' => false,
+                        'response_type' => 'ephemeral',
+                        'text' => 'Das Urlaubskontingent reicht für diese Genehmigung nicht aus. Der Antrag bleibt offen.',
+                    ]);
+                }
+
+                // The transaction was rolled back and the EntityManager is
+                // closed; further actions in this payload cannot be saved.
+                break;
             } catch (ApprovalConflictException) {
                 if ('' !== $responseUrl) {
                     $this->notifier->sendResponseUrl($responseUrl, [

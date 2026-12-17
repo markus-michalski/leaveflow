@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Application\Notification\Slack;
 
+use App\Application\Notification\AfterFlushQueue;
 use App\Application\Notification\Slack\SlackBlockBuilder;
 use App\Application\Notification\Slack\SlackNotificationSubscriber;
 use App\Application\Notification\Slack\SlackNotifierInterface;
@@ -46,9 +47,11 @@ class SlackNotificationSubscriberTest extends TestCase
     private EncryptionServiceInterface&Stub $encryption;
     private LeaveRequest $request;
     private Company $company;
+    private AfterFlushQueue $afterFlush;
 
     protected function setUp(): void
     {
+        $this->afterFlush = new AfterFlushQueue();
         $this->companyRepository = $this->createStub(CompanyRepository::class);
         $this->notifier = $this->createMock(SlackNotifierInterface::class);
         $this->encryption = $this->createStub(EncryptionServiceInterface::class);
@@ -94,6 +97,7 @@ class SlackNotificationSubscriberTest extends TestCase
             $this->notifier,
             new SlackBlockBuilder(),
             $this->encryption,
+            $this->afterFlush,
         );
     }
 
@@ -186,6 +190,7 @@ class SlackNotificationSubscriberTest extends TestCase
         );
 
         $this->makeSubscriber()->onWorkflowCompleted($event);
+        $this->afterFlush->release();
     }
 
     #[Test]
@@ -204,6 +209,47 @@ class SlackNotificationSubscriberTest extends TestCase
         );
 
         $this->makeSubscriber()->onWorkflowCompleted($event);
+        $this->afterFlush->release();
+    }
+
+    #[Test]
+    public function decisionMessageWaitsForTheFlush(): void
+    {
+        $this->enableSlack();
+
+        $event = new CompletedEvent(
+            subject: $this->request,
+            marking: new Marking(['approved' => 1]),
+            transition: new Transition('approve', 'pending', 'approved'),
+            workflow: null,
+            context: [],
+        );
+
+        $this->notifier->expects($this->once())->method('postMessage');
+
+        $this->makeSubscriber()->onWorkflowCompleted($event);
+        $this->afterFlush->release();
+    }
+
+    #[Test]
+    public function decisionMessageIsDroppedWhenTheFlushFails(): void
+    {
+        $this->enableSlack();
+
+        $event = new CompletedEvent(
+            subject: $this->request,
+            marking: new Marking(['approved' => 1]),
+            transition: new Transition('approve', 'pending', 'approved'),
+            workflow: null,
+            context: [],
+        );
+
+        $this->notifier->expects($this->never())->method('postMessage');
+
+        $this->makeSubscriber()->onWorkflowCompleted($event);
+        // A failed transaction closes (and so clears) the EntityManager.
+        $this->afterFlush->discard();
+        $this->afterFlush->release();
     }
 
     #[Test]

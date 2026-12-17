@@ -135,6 +135,39 @@ final class ManagerApprovalControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function approvalWithInsufficientBalanceShowsAnErrorAndNotifiesNobody(): void
+    {
+        // Only 16h left, the request needs 40h.
+        $this->em->persist(new \App\Domain\Entity\LeaveEntitlement(
+            $this->teamMember,
+            2099,
+            \App\Domain\Enum\LeaveEntitlementType::Regular,
+            16.0,
+        ));
+        $this->em->flush();
+        $request = $this->storeRequest($this->teamMember);
+        $this->em->flush();
+        $requestId = $request->getId();
+
+        $this->loginAs('lead@leaveflow.test');
+        $crawler = $this->client->request('GET', '/manager/approvals/'.$requestId);
+        $form = $crawler->filter('form[action="/manager/approvals/'.$requestId.'/approve"]')->form();
+        $this->client->submit($form);
+
+        self::assertResponseRedirects('/manager/approvals');
+        self::assertEmailCount(0);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('body', 'Das Urlaubskontingent reicht für diese Genehmigung nicht aus.');
+
+        $this->em->clear();
+        $reloaded = $this->em->find(LeaveRequest::class, $requestId);
+        self::assertNotNull($reloaded);
+        self::assertSame(LeaveRequestStatus::Pending, $reloaded->getStatus());
+        self::assertCount(0, $this->em->getRepository(\App\Domain\Entity\Notification::class)->findAll());
+        self::assertCount(0, $this->em->getRepository(LeaveRequestAuditEntry::class)->findAll());
+    }
+
+    #[Test]
     public function leadCanRejectWithReason(): void
     {
         $request = $this->storeRequest($this->teamMember);

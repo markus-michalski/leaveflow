@@ -130,6 +130,38 @@ final class SlackInteractiveControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function approvalWithInsufficientBalanceAnswersWithAnErrorMessage(): void
+    {
+        $entitlement = $this->em->getRepository(LeaveEntitlement::class)->findOneBy(['employee' => $this->teamMember]);
+        self::assertNotNull($entitlement);
+        $entitlement->consume(235.0); // 5h left, the request needs 16h
+        // Channel posting configured, so a decision message would go out.
+        $this->company->setSlackBotToken(self::getContainer()->get(EncryptionServiceInterface::class)->encrypt('xoxb-test'));
+        $this->company->setSlackChannelId('C0TEST');
+        $this->em->flush();
+
+        $notifier = $this->createMock(SlackNotifierInterface::class);
+        $notifier->expects(self::never())->method('postMessage');
+        $notifier->expects(self::once())->method('sendResponseUrl')->with(
+            'https://hooks.slack.test/r/3',
+            self::callback(static fn (array $payload): bool => false === ($payload['replace_original'] ?? null)
+                && \is_string($payload['text'] ?? null)
+                && str_contains($payload['text'], 'Urlaubskontingent reicht')),
+        );
+        $this->useNotifier($notifier);
+
+        $this->post([
+            'type' => 'block_actions',
+            'user' => ['id' => self::LEAD_SLACK_ID],
+            'response_url' => 'https://hooks.slack.test/r/3',
+            'actions' => [['action_id' => 'approve:'.$this->pending->getId()]],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(LeaveRequestStatus::Pending, $this->reloadedStatus());
+    }
+
+    #[Test]
     public function unknownSlackUserCannotDecide(): void
     {
         $this->post([

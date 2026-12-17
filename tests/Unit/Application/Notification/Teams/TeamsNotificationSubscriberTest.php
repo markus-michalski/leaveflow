@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Application\Notification\Teams;
 
+use App\Application\Notification\AfterFlushQueue;
 use App\Application\Notification\Teams\TeamsCardBuilder;
 use App\Application\Notification\Teams\TeamsNotificationSubscriber;
 use App\Application\Notification\Teams\TeamsNotifierInterface;
@@ -44,9 +45,11 @@ class TeamsNotificationSubscriberTest extends TestCase
     private TeamsNotifierInterface&MockObject $notifier;
     private LeaveRequest $request;
     private Company $company;
+    private AfterFlushQueue $afterFlush;
 
     protected function setUp(): void
     {
+        $this->afterFlush = new AfterFlushQueue();
         $this->companyRepository = $this->createStub(CompanyRepository::class);
         $this->notifier = $this->createMock(TeamsNotifierInterface::class);
 
@@ -90,6 +93,7 @@ class TeamsNotificationSubscriberTest extends TestCase
             $this->companyRepository,
             $this->notifier,
             new TeamsCardBuilder(),
+            $this->afterFlush,
         );
     }
 
@@ -148,6 +152,7 @@ class TeamsNotificationSubscriberTest extends TestCase
         );
 
         $this->makeSubscriber()->onWorkflowCompleted($event);
+        $this->afterFlush->release();
     }
 
     #[Test]
@@ -168,6 +173,7 @@ class TeamsNotificationSubscriberTest extends TestCase
         );
 
         $this->makeSubscriber()->onWorkflowCompleted($event);
+        $this->afterFlush->release();
     }
 
     #[Test]
@@ -188,6 +194,7 @@ class TeamsNotificationSubscriberTest extends TestCase
         );
 
         $this->makeSubscriber()->onWorkflowCompleted($event);
+        $this->afterFlush->release();
     }
 
     #[Test]
@@ -208,6 +215,7 @@ class TeamsNotificationSubscriberTest extends TestCase
         );
         // @phpstan-ignore argument.type (intentional stdClass subject to test guard branch)
         $this->makeSubscriber()->onWorkflowCompleted($event);
+        $this->afterFlush->release();
     }
 
     #[Test]

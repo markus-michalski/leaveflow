@@ -19,6 +19,7 @@ use App\Application\Approval\CancellationNotAllowedException;
 use App\Application\Approval\InvalidTransitionException;
 use App\Application\Approval\LeaveRequestApprovalAttribute;
 use App\Application\Approval\RejectionReasonRequiredException;
+use App\Application\Entitlement\InsufficientEntitlementBalanceException;
 use App\Application\Input\InputValue;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\Employee;
@@ -128,6 +129,8 @@ final class ManagerApprovalController extends AbstractController
             ]));
         } catch (InvalidTransitionException $e) {
             $this->addFlash('error', $this->translator->trans('manager.approvals.flash.invalid_transition'));
+        } catch (InsufficientEntitlementBalanceException) {
+            $this->addFlash('error', $this->translator->trans('manager.approvals.flash.insufficient_balance'));
         } catch (ApprovalConflictException) {
             $this->addFlash('error', $this->translator->trans('manager.approvals.flash.conflict'));
         }

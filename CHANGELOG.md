@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Google and Microsoft login show a clear error message when the provider returns no account ID (#233)
 - `app:entitlement:year-transition` rejects a `--year` that is not a four-digit year instead of running for year 0 (#233)
 - Approving the same leave request twice at the same time (for example in the web UI and via Slack) no longer books the hours twice. Approve, reject and both cancellation decisions run in one locked transaction; a decision that lost the race gets a clear message. Leave requests and entitlements carry a version column (migration) (#234)
+- Approving a request that the remaining entitlement no longer covers shows an error message in the web UI and in Slack instead of a server error, and no "approved" notification goes out. Slack and Teams decision messages are sent only after the decision has been saved (#235)
 
 ### Security
 - Nothing yet

@@ -36,6 +36,10 @@ use Doctrine\ORM\OptimisticLockException;
  * - InvalidTransitionException / RejectionReasonRequiredException: the
  *   decision is not allowed (for example, already decided). Nothing changed,
  *   the EntityManager stays usable.
+ * - InsufficientEntitlementBalanceException: the entitlement does not cover
+ *   the approval. The booking runs before the new status is set, so the
+ *   notification listeners never ran; the transaction was rolled back and
+ *   the EntityManager is closed.
  * - ApprovalConflictException: another write to the request or one of its
  *   entitlements got there first (version check, lock timeout or deadlock).
  *   The transaction was rolled back and the EntityManager is closed.

@@ -1229,6 +1229,7 @@ manager:
             invalid_transition: Dieser Übergang ist nicht mehr gültig — der Antrag wurde zwischenzeitlich verändert.
             cancellation_not_allowed: Stornierung ist für diesen Antrag nicht mehr möglich.
             conflict: Der Antrag oder das Urlaubskontingent wurde gerade gleichzeitig geändert. Es wurde nichts gespeichert, bitte versuche es erneut.
+            insufficient_balance: Das Urlaubskontingent reicht für diese Genehmigung nicht aus. Der Antrag bleibt offen.
 team:
     calendar:
         title: Team-Kalender

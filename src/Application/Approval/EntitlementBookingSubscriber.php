@@ -15,7 +15,7 @@ namespace App\Application\Approval;
 
 use App\Domain\Entity\LeaveRequest;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
-use Symfony\Component\Workflow\Event\CompletedEvent;
+use Symfony\Component\Workflow\Event\TransitionEvent;
 
 /**
  * Mutates entitlement balances in reaction to approval-workflow transitions.
@@ -28,11 +28,16 @@ use Symfony\Component\Workflow\Event\CompletedEvent;
  * hours in the first place, and a denied cancellation leaves the approval
  * untouched.
  *
+ * Runs on the `transition` event, before the new status is set and before
+ * `completed` fires. If the balance is too low, the exception stops the
+ * transition: the request keeps its status, and the notification and audit
+ * listeners on `completed` never run.
+ *
  * Persist-only: the caller that triggered the workflow is responsible for
  * flushing, same pattern as ApprovalAuditSubscriber.
  */
-#[AsEventListener(event: 'workflow.leave_request_approval.completed.approve')]
-#[AsEventListener(event: 'workflow.leave_request_approval.completed.confirm_cancel', method: 'onConfirmCancel')]
+#[AsEventListener(event: 'workflow.leave_request_approval.transition.approve')]
+#[AsEventListener(event: 'workflow.leave_request_approval.transition.confirm_cancel', method: 'onConfirmCancel')]
 final readonly class EntitlementBookingSubscriber
 {
     public function __construct(
@@ -40,8 +45,8 @@ final readonly class EntitlementBookingSubscriber
     ) {
     }
 
-    /** @param CompletedEvent<LeaveRequest> $event */
-    public function __invoke(CompletedEvent $event): void
+    /** @param TransitionEvent<LeaveRequest> $event */
+    public function __invoke(TransitionEvent $event): void
     {
         $subject = $event->getSubject();
         // @phpstan-ignore instanceof.alwaysTrue (defence-in-depth guard; event subject is typed via PHPDoc but runtime may differ)
@@ -52,8 +57,8 @@ final readonly class EntitlementBookingSubscriber
         $this->booker->consume($subject);
     }
 
-    /** @param CompletedEvent<LeaveRequest> $event */
-    public function onConfirmCancel(CompletedEvent $event): void
+    /** @param TransitionEvent<LeaveRequest> $event */
+    public function onConfirmCancel(TransitionEvent $event): void
     {
         $subject = $event->getSubject();
         // @phpstan-ignore instanceof.alwaysTrue (defence-in-depth guard; event subject is typed via PHPDoc but runtime may differ)
