@@ -50,11 +50,12 @@ final class CompanyProfileFormType extends AbstractType
                 'label' => 'admin.company_settings.profile.name',
                 'constraints' => [
                     new Assert\NotBlank(),
-                    new Assert\Length(max: 200),
+                    new Assert\Length(max: Company::NAME_MAX_LENGTH),
                 ],
                 'setter' => static function (Company $company, ?string $name): void {
-                    // An empty submission arrives as null; NotBlank reports it.
-                    if (null !== $name) {
+                    // Data is mapped before validation: leave values the constraints
+                    // reject to them instead of letting rename() throw.
+                    if (null !== $name && mb_strlen($name) <= Company::NAME_MAX_LENGTH) {
                         $company->rename($name);
                     }
                 },

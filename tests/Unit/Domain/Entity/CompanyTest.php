@@ -16,6 +16,7 @@ namespace App\Tests\Unit\Domain\Entity;
 use App\Domain\Entity\Company;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(Company::class)]
@@ -45,6 +46,37 @@ final class CompanyTest extends TestCase
         $company->rename('New Name');
 
         self::assertSame('New Name', $company->getName());
+    }
+
+    #[Test]
+    public function renameAcceptsANameOfMaximumLength(): void
+    {
+        $company = new Company('Old Name');
+        $company->rename(str_repeat('ä', 200));
+
+        self::assertSame(str_repeat('ä', 200), $company->getName());
+    }
+
+    #[Test]
+    #[TestWith([''])]
+    #[TestWith(['   '])]
+    public function renameRejectsABlankName(string $name): void
+    {
+        $company = new Company('Old Name');
+
+        $this->expectException(\InvalidArgumentException::class);
+
+        $company->rename($name);
+    }
+
+    #[Test]
+    public function renameRejectsAnOverlongName(): void
+    {
+        $company = new Company('Old Name');
+
+        $this->expectException(\InvalidArgumentException::class);
+
+        $company->rename(str_repeat('a', 201));
     }
 
     #[Test]

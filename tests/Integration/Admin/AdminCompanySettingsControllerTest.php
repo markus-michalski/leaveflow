@@ -17,10 +17,12 @@ use App\Application\Security\EncryptionServiceInterface;
 use App\DataFixtures\AppFixtures;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\User;
+use App\Domain\Enum\ExitLeaveHandling;
 use App\Domain\Enum\UserRole;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
@@ -81,6 +83,12 @@ final class AdminCompanySettingsControllerTest extends WebTestCase
     #[Test]
     public function profileFormRenamesTheCompany(): void
     {
+        $this->company->setAddress('Hauptstraße 1');
+        $this->company->setTaxId('DE123456789');
+        $this->company->setRetentionPeriodMonths(60);
+        $this->company->setApprovalEscalationDays(7);
+        $this->company->setExitLeaveHandling(ExitLeaveHandling::MandatoryConsumption);
+        $this->em->flush();
         $this->loginAsAdmin();
 
         $crawler = $this->client->request('GET', self::SETTINGS_URL);
@@ -91,22 +99,33 @@ final class AdminCompanySettingsControllerTest extends WebTestCase
         ]);
 
         self::assertResponseRedirects(self::SETTINGS_URL);
-        self::assertSame('Acme Holding AG', $this->reloadCompany()->getName());
+
+        $company = $this->reloadCompany();
+        self::assertSame('Acme Holding AG', $company->getName());
+        self::assertSame('Hauptstraße 1', $company->getAddress());
+        self::assertSame('DE123456789', $company->getTaxId());
+        self::assertSame(60, $company->getRetentionPeriodMonths());
+        self::assertSame(7, $company->getApprovalEscalationDays());
+        self::assertSame(ExitLeaveHandling::MandatoryConsumption, $company->getExitLeaveHandling());
     }
 
     #[Test]
-    public function profileFormRejectsAnEmptyCompanyName(): void
+    #[TestWith(['   '])]
+    #[TestWith(['%overlong%'])]
+    public function profileFormRejectsAnInvalidCompanyName(string $submitted): void
     {
         $this->loginAsAdmin();
 
         $crawler = $this->client->request('GET', self::SETTINGS_URL);
         $form = $crawler->filter('form[data-testid="company-settings-profile-form"]')->form();
+        $field = $form->getName().'_name';
 
         $this->client->submit($form, [
-            $form->getName().'[name]' => '   ',
+            $form->getName().'[name]' => str_replace('%overlong%', str_repeat('a', Company::NAME_MAX_LENGTH + 1), $submitted),
         ]);
 
         self::assertResponseIsSuccessful();
+        self::assertSelectorExists('div:has(> #'.$field.') li');
         self::assertSame('Acme GmbH', $this->reloadCompany()->getName());
     }
 

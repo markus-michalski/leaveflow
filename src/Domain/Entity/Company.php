@@ -22,6 +22,8 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Table(name: 'companies')]
 class Company
 {
+    public const int NAME_MAX_LENGTH = 200;
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
@@ -84,7 +86,7 @@ class Company
     private ExitLeaveHandling $exitLeaveHandling = ExitLeaveHandling::PayOut;
 
     public function __construct(
-        #[ORM\Column(length: 200)]
+        #[ORM\Column(length: self::NAME_MAX_LENGTH)]
         private string $name,
         #[ORM\Column(name: 'retention_period_months', options: ['default' => 36])]
         private int $retentionPeriodMonths = 36,
@@ -125,6 +127,10 @@ class Company
 
     public function rename(string $name): void
     {
+        if ('' === trim($name) || mb_strlen($name) > self::NAME_MAX_LENGTH) {
+            throw new \InvalidArgumentException(\sprintf('Company.name must be 1-%d characters.', self::NAME_MAX_LENGTH));
+        }
+
         $this->name = $name;
     }
 
