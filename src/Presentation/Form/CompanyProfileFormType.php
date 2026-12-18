@@ -52,6 +52,12 @@ final class CompanyProfileFormType extends AbstractType
                     new Assert\NotBlank(),
                     new Assert\Length(max: 200),
                 ],
+                'setter' => static function (Company $company, ?string $name): void {
+                    // An empty submission arrives as null; NotBlank reports it.
+                    if (null !== $name) {
+                        $company->rename($name);
+                    }
+                },
             ])
             ->add('address', TextareaType::class, [
                 'label' => 'admin.company_settings.profile.address',

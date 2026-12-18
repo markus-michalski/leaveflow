@@ -59,8 +59,6 @@ final class AdminCompanySettingsControllerTest extends WebTestCase
         $form = $crawler->filter('form[data-testid="company-settings-profile-form"]')->form();
         $name = $form->getName();
 
-        // The name stays as it is: changing it currently fails with a 500
-        // because Company has rename() but no setName() for the form.
         $this->client->submit($form, [
             $name.'[address]' => "Hauptstraße 1\n10115 Berlin",
             $name.'[taxId]' => 'DE123456789',
@@ -78,6 +76,38 @@ final class AdminCompanySettingsControllerTest extends WebTestCase
         self::assertSame('HRB 4711', $company->getCommercialRegister());
         self::assertSame(60, $company->getRetentionPeriodMonths());
         self::assertSame(7, $company->getApprovalEscalationDays());
+    }
+
+    #[Test]
+    public function profileFormRenamesTheCompany(): void
+    {
+        $this->loginAsAdmin();
+
+        $crawler = $this->client->request('GET', self::SETTINGS_URL);
+        $form = $crawler->filter('form[data-testid="company-settings-profile-form"]')->form();
+
+        $this->client->submit($form, [
+            $form->getName().'[name]' => 'Acme Holding AG',
+        ]);
+
+        self::assertResponseRedirects(self::SETTINGS_URL);
+        self::assertSame('Acme Holding AG', $this->reloadCompany()->getName());
+    }
+
+    #[Test]
+    public function profileFormRejectsAnEmptyCompanyName(): void
+    {
+        $this->loginAsAdmin();
+
+        $crawler = $this->client->request('GET', self::SETTINGS_URL);
+        $form = $crawler->filter('form[data-testid="company-settings-profile-form"]')->form();
+
+        $this->client->submit($form, [
+            $form->getName().'[name]' => '   ',
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame('Acme GmbH', $this->reloadCompany()->getName());
     }
 
     #[Test]

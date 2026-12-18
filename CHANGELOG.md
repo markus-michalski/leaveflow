@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Slack `/urlaub` dialog: a start date in the past, inside a blackout period or in a year without an entitlement now shows an error on the start date instead of failing with a server error (#243)
 - Long-running workers (FrankenPHP worker mode): after the setup wizard has created the company, requests are no longer sent back to `/setup` until the worker restarts (#244)
 - No more deprecation notices from our own configuration and code in `lint:container` and `doctrine:schema:validate`: Doctrine mapping aliases and the controller resolver option removed, the approval workflow is injected via `#[Target]`, leave days are ordered with `SortDirection`, the Doctrine schema editor API is switched on, the logout routes come from `security.route_loader`, and the deprecated profiler option `collect_serializer_data` is gone. The remaining notice comes from nelmio/api-doc-bundle (#244)
+- Company profile: changing the company name is saved instead of failing with a server error (#249)
 
 ### Security
 - Nothing yet
