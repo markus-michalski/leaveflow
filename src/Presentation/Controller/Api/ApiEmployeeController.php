@@ -106,7 +106,7 @@ final class ApiEmployeeController extends AbstractController
     #[OA\Parameter(name: 'exitDate', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date', example: '2026-12-31'))]
     #[OA\Response(response: 204, description: 'Employee deactivated')]
     #[OA\Response(response: 404, description: 'Employee not found')]
-    #[OA\Response(response: 422, description: 'exitDate is not a valid Y-m-d date or lies before the join date')]
+    #[OA\Response(response: 422, description: 'exitDate is not a valid YYYY-MM-DD date, or the exit date (default: today) lies before the join date')]
     public function deactivate(int $id, Request $request): JsonResponse
     {
         $employee = $this->requireEmployee($id);

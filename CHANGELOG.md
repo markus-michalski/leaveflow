@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- `DELETE /api/v1/employees/{id}` rejects an `exitDate` that is not a valid `YYYY-MM-DD` date or lies before the join date with `422`. Before, a wrongly formatted date deactivated the employee as of today.
+- `DELETE /api/v1/employees/{id}` answers `422` for an `exitDate` that is empty, a list or not a valid `YYYY-MM-DD` date, and for an exit date (default: today) before the join date. Before, a wrongly formatted or empty value deactivated the employee as of today, a list returned `400`, and an exit before the join date returned `500`.
 
 ### Security
 - Nothing yet

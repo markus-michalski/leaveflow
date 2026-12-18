@@ -134,11 +134,41 @@ final class ApiEmployeeControllerTest extends WebTestCase
     #[Test]
     public function deleteAcceptsTheJoinDateAsExitDate(): void
     {
-        [$employeeId, , $rawToken] = $this->seedEmployeeWithToken();
+        [$employeeId, $userId, $rawToken] = $this->seedEmployeeWithToken();
 
         $this->api('DELETE', '/api/v1/employees/'.$employeeId.'?exitDate=2024-01-01', $rawToken);
 
         self::assertResponseStatusCodeSame(Response::HTTP_NO_CONTENT);
+
+        $this->em->clear();
+
+        $employee = $this->em->getRepository(Employee::class)->find($employeeId);
+        self::assertInstanceOf(Employee::class, $employee);
+        self::assertSame('2024-01-01', $employee->getLeftAt()?->format('Y-m-d'));
+
+        $user = $this->em->getRepository(User::class)->find($userId);
+        self::assertInstanceOf(User::class, $user);
+        self::assertFalse($user->isActive());
+    }
+
+    #[Test]
+    public function deleteWithoutExitDateBeforeTheJoinDateIsRejectedAndChangesNothing(): void
+    {
+        [$employeeId, $userId, $rawToken] = $this->seedEmployeeWithToken('2999-01-01');
+
+        $this->api('DELETE', '/api/v1/employees/'.$employeeId, $rawToken);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+
+        $this->em->clear();
+
+        $employee = $this->em->getRepository(Employee::class)->find($employeeId);
+        self::assertInstanceOf(Employee::class, $employee);
+        self::assertNull($employee->getLeftAt());
+
+        $user = $this->em->getRepository(User::class)->find($userId);
+        self::assertInstanceOf(User::class, $user);
+        self::assertTrue($user->isActive());
     }
 
     #[Test]
@@ -371,7 +401,7 @@ final class ApiEmployeeControllerTest extends WebTestCase
     /**
      * @return array{int, int, string}
      */
-    private function seedEmployeeWithToken(): array
+    private function seedEmployeeWithToken(string $joinedAt = '2024-01-01'): array
     {
         $company = new Company('Acme GmbH', 36);
         $this->em->persist($company);
@@ -388,7 +418,7 @@ final class ApiEmployeeControllerTest extends WebTestCase
             'EMP-EXIT-001',
             $location,
             WorkSchedule::standardFullTime(),
-            new \DateTimeImmutable('2024-01-01'),
+            new \DateTimeImmutable($joinedAt),
             $user,
         );
         $this->em->persist($employee);
