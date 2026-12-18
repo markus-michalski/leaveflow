@@ -20,10 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet
 
 ### Fixed
-- `DELETE /api/v1/employees/{id}` answers `422` for an `exitDate` that is empty, a list or not a valid `YYYY-MM-DD` date, and for an exit date (default: today) before the join date. Before, a wrongly formatted or empty value deactivated the employee as of today, a list returned `400`, and an exit before the join date returned `500`.
+- Nothing yet
 
 ### Security
 - Nothing yet
+
+## [2.0.1] - 2026-12-18
+
+### Fixed
+- `DELETE /api/v1/employees/{id}` answers `422` for an `exitDate` that is empty, a list or not a valid `YYYY-MM-DD` date, and for an exit date (default: today) before the join date. Before, a wrongly formatted or empty value deactivated the employee as of today, a list returned `400`, and an exit before the join date returned `500`.
 
 ## [2.0.0] - 2026-12-18
 
@@ -341,7 +346,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Base Symfony 7.4 skeleton with Twig, Tailwind CSS, and Stimulus/Turbo
 ---
 
-[Unreleased]: https://github.com/markus-michalski/leaveflow/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/markus-michalski/leaveflow/compare/v2.0.1...HEAD
 [0.18.0]: https://github.com/markus-michalski/leaveflow/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/markus-michalski/leaveflow/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/markus-michalski/leaveflow/compare/v0.16.0...v0.17.0
@@ -371,3 +376,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [1.1.0]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.1.0
 [1.1.1]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.1.1
 [2.0.0]: https://github.com/markus-michalski/leaveflow/releases/tag/v2.0.0
+[2.0.1]: https://github.com/markus-michalski/leaveflow/releases/tag/v2.0.1
