@@ -15,6 +15,7 @@ namespace App\Presentation\Controller;
 
 use App\Application\Onboarding\InitialSetupService;
 use App\Application\Onboarding\SystemRequirementsChecker;
+use App\Domain\Entity\Company;
 use App\Domain\Repository\CompanyRepository;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -83,6 +84,8 @@ final class SetupController extends AbstractController
 
             if ('' === $submitted['companyName']) {
                 $errors['companyName'] = $this->translator->trans('setup.error.company_name_required');
+            } elseif (mb_strlen($submitted['companyName']) > Company::NAME_MAX_LENGTH) {
+                $errors['companyName'] = $this->translator->trans('setup.error.company_name_too_long', ['%max%' => Company::NAME_MAX_LENGTH]);
             }
             if ('' === $submitted['adminEmail'] || !filter_var($submitted['adminEmail'], \FILTER_VALIDATE_EMAIL)) {
                 $errors['adminEmail'] = $this->translator->trans('setup.error.admin_email_invalid');

@@ -1293,6 +1293,7 @@ setup:
         admin_password_confirm: "Confirm password"
     error:
         company_name_required: "Please provide a company name."
+        company_name_too_long: "The company name must not be longer than %max% characters."
         admin_email_invalid: "Please provide a valid email address."
         admin_password_too_short: "The password must be at least 12 characters long."
         admin_password_mismatch: "The two passwords don't match."

@@ -98,6 +98,7 @@ class Company
         #[ORM\Column(name: 'approval_escalation_days', options: ['default' => 3])]
         private int $approvalEscalationDays = 3,
     ) {
+        self::assertValidName($name);
     }
 
     public function getExitLeaveHandling(): ExitLeaveHandling
@@ -127,11 +128,15 @@ class Company
 
     public function rename(string $name): void
     {
+        self::assertValidName($name);
+        $this->name = $name;
+    }
+
+    private static function assertValidName(string $name): void
+    {
         if ('' === trim($name) || mb_strlen($name) > self::NAME_MAX_LENGTH) {
             throw new \InvalidArgumentException(\sprintf('Company.name must be 1-%d characters.', self::NAME_MAX_LENGTH));
         }
-
-        $this->name = $name;
     }
 
     public function getApprovalEscalationDays(): int

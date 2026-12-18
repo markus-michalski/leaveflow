@@ -52,9 +52,9 @@ final class CompanyTest extends TestCase
     public function renameAcceptsANameOfMaximumLength(): void
     {
         $company = new Company('Old Name');
-        $company->rename(str_repeat('ä', 200));
+        $company->rename(str_repeat('ä', Company::NAME_MAX_LENGTH));
 
-        self::assertSame(str_repeat('ä', 200), $company->getName());
+        self::assertSame(str_repeat('ä', Company::NAME_MAX_LENGTH), $company->getName());
     }
 
     #[Test]
@@ -76,7 +76,25 @@ final class CompanyTest extends TestCase
 
         $this->expectException(\InvalidArgumentException::class);
 
-        $company->rename(str_repeat('a', 201));
+        $company->rename(str_repeat('a', Company::NAME_MAX_LENGTH + 1));
+    }
+
+    #[Test]
+    #[TestWith([''])]
+    #[TestWith(['   '])]
+    public function constructorRejectsABlankName(string $name): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        new Company($name);
+    }
+
+    #[Test]
+    public function constructorRejectsAnOverlongName(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        new Company(str_repeat('a', Company::NAME_MAX_LENGTH + 1));
     }
 
     #[Test]

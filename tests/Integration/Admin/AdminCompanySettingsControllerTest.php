@@ -22,7 +22,6 @@ use App\Domain\Enum\UserRole;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
@@ -109,9 +108,17 @@ final class AdminCompanySettingsControllerTest extends WebTestCase
         self::assertSame(ExitLeaveHandling::MandatoryConsumption, $company->getExitLeaveHandling());
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function invalidCompanyNames(): iterable
+    {
+        yield 'blank' => ['   '];
+        yield 'overlong' => [str_repeat('a', Company::NAME_MAX_LENGTH + 1)];
+    }
+
     #[Test]
-    #[TestWith(['   '])]
-    #[TestWith(['%overlong%'])]
+    #[DataProvider('invalidCompanyNames')]
     public function profileFormRejectsAnInvalidCompanyName(string $submitted): void
     {
         $this->loginAsAdmin();
@@ -121,7 +128,7 @@ final class AdminCompanySettingsControllerTest extends WebTestCase
         $field = $form->getName().'_name';
 
         $this->client->submit($form, [
-            $form->getName().'[name]' => str_replace('%overlong%', str_repeat('a', Company::NAME_MAX_LENGTH + 1), $submitted),
+            $form->getName().'[name]' => $submitted,
         ]);
 
         self::assertResponseIsSuccessful();
