@@ -17,6 +17,7 @@ use App\Application\Security\EncryptionServiceInterface;
 use App\DataFixtures\AppFixtures;
 use App\Domain\Entity\Company;
 use App\Domain\Entity\User;
+use App\Domain\Enum\ExitLeaveHandling;
 use App\Domain\Enum\UserRole;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -59,8 +60,6 @@ final class AdminCompanySettingsControllerTest extends WebTestCase
         $form = $crawler->filter('form[data-testid="company-settings-profile-form"]')->form();
         $name = $form->getName();
 
-        // The name stays as it is: changing it currently fails with a 500
-        // because Company has rename() but no setName() for the form.
         $this->client->submit($form, [
             $name.'[address]' => "Hauptstraße 1\n10115 Berlin",
             $name.'[taxId]' => 'DE123456789',
@@ -78,6 +77,63 @@ final class AdminCompanySettingsControllerTest extends WebTestCase
         self::assertSame('HRB 4711', $company->getCommercialRegister());
         self::assertSame(60, $company->getRetentionPeriodMonths());
         self::assertSame(7, $company->getApprovalEscalationDays());
+    }
+
+    #[Test]
+    public function profileFormRenamesTheCompany(): void
+    {
+        $this->company->setAddress('Hauptstraße 1');
+        $this->company->setTaxId('DE123456789');
+        $this->company->setRetentionPeriodMonths(60);
+        $this->company->setApprovalEscalationDays(7);
+        $this->company->setExitLeaveHandling(ExitLeaveHandling::MandatoryConsumption);
+        $this->em->flush();
+        $this->loginAsAdmin();
+
+        $crawler = $this->client->request('GET', self::SETTINGS_URL);
+        $form = $crawler->filter('form[data-testid="company-settings-profile-form"]')->form();
+
+        $this->client->submit($form, [
+            $form->getName().'[name]' => 'Acme Holding AG',
+        ]);
+
+        self::assertResponseRedirects(self::SETTINGS_URL);
+
+        $company = $this->reloadCompany();
+        self::assertSame('Acme Holding AG', $company->getName());
+        self::assertSame('Hauptstraße 1', $company->getAddress());
+        self::assertSame('DE123456789', $company->getTaxId());
+        self::assertSame(60, $company->getRetentionPeriodMonths());
+        self::assertSame(7, $company->getApprovalEscalationDays());
+        self::assertSame(ExitLeaveHandling::MandatoryConsumption, $company->getExitLeaveHandling());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function invalidCompanyNames(): iterable
+    {
+        yield 'blank' => ['   '];
+        yield 'overlong' => [str_repeat('a', Company::NAME_MAX_LENGTH + 1)];
+    }
+
+    #[Test]
+    #[DataProvider('invalidCompanyNames')]
+    public function profileFormRejectsAnInvalidCompanyName(string $submitted): void
+    {
+        $this->loginAsAdmin();
+
+        $crawler = $this->client->request('GET', self::SETTINGS_URL);
+        $form = $crawler->filter('form[data-testid="company-settings-profile-form"]')->form();
+        $field = $form->getName().'_name';
+
+        $this->client->submit($form, [
+            $form->getName().'[name]' => $submitted,
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('div:has(> #'.$field.') li');
+        self::assertSame('Acme GmbH', $this->reloadCompany()->getName());
     }
 
     #[Test]

@@ -86,6 +86,19 @@ final class SetupControllerTest extends WebTestCase
     }
 
     #[Test]
+    public function setupWithAnOverlongCompanyNameCreatesNothing(): void
+    {
+        $this->postSetup(str_repeat('a', Company::NAME_MAX_LENGTH + 1), 'owner@acme.test', self::PASSWORD, self::PASSWORD);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('div:has(> #company_name) p');
+
+        $this->em->clear();
+        self::assertSame(0, $this->em->getRepository(Company::class)->count([]));
+        self::assertSame(0, $this->em->getRepository(User::class)->count([]));
+    }
+
+    #[Test]
     public function setupIsClosedOnceACompanyExists(): void
     {
         $this->postSetup('Acme GmbH', 'owner@acme.test', self::PASSWORD, self::PASSWORD);

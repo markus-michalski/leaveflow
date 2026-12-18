@@ -1296,6 +1296,7 @@ setup:
         admin_password_confirm: "Passwort wiederholen"
     error:
         company_name_required: "Bitte einen Firmennamen angeben."
+        company_name_too_long: "Der Firmenname darf höchstens %max% Zeichen lang sein."
         admin_email_invalid: "Bitte eine gültige E-Mail-Adresse angeben."
         admin_password_too_short: "Das Passwort muss mindestens 12 Zeichen lang sein."
         admin_password_mismatch: "Die beiden Passwörter stimmen nicht überein."
