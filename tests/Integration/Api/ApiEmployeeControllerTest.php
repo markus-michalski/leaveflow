@@ -23,6 +23,7 @@ use App\Domain\Repository\LeaveEntitlementRepository;
 use App\Domain\ValueObject\WorkSchedule;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -93,6 +94,51 @@ final class ApiEmployeeControllerTest extends WebTestCase
         $user = $this->em->getRepository(User::class)->find($userId);
         self::assertInstanceOf(User::class, $user);
         self::assertFalse($user->isActive());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function rejectedExitDates(): iterable
+    {
+        yield 'other format' => ['exitDate=31.12.2026'];
+        yield 'overflowing day' => ['exitDate=2026-02-30'];
+        yield 'unpadded month' => ['exitDate=2026-6-30'];
+        yield 'trailing text' => ['exitDate=2026-06-30x'];
+        yield 'empty value' => ['exitDate='];
+        yield 'list' => ['exitDate[]=2026-06-30'];
+        yield 'before the join date' => ['exitDate=2023-12-31'];
+    }
+
+    #[Test]
+    #[DataProvider('rejectedExitDates')]
+    public function deleteWithAnUnusableExitDateIsRejectedAndChangesNothing(string $query): void
+    {
+        [$employeeId, $userId, $rawToken] = $this->seedEmployeeWithToken();
+
+        $this->api('DELETE', '/api/v1/employees/'.$employeeId.'?'.$query, $rawToken);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+
+        $this->em->clear();
+
+        $employee = $this->em->getRepository(Employee::class)->find($employeeId);
+        self::assertInstanceOf(Employee::class, $employee);
+        self::assertNull($employee->getLeftAt());
+
+        $user = $this->em->getRepository(User::class)->find($userId);
+        self::assertInstanceOf(User::class, $user);
+        self::assertTrue($user->isActive());
+    }
+
+    #[Test]
+    public function deleteAcceptsTheJoinDateAsExitDate(): void
+    {
+        [$employeeId, , $rawToken] = $this->seedEmployeeWithToken();
+
+        $this->api('DELETE', '/api/v1/employees/'.$employeeId.'?exitDate=2024-01-01', $rawToken);
+
+        self::assertResponseStatusCodeSame(Response::HTTP_NO_CONTENT);
     }
 
     #[Test]
