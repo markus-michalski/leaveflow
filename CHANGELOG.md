@@ -8,6 +8,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Nothing yet
+
+### Changed
+- Nothing yet
+
+### Deprecated
+- Nothing yet
+
+### Removed
+- Nothing yet
+
+### Fixed
+- Nothing yet
+
+### Security
+- Nothing yet
+
+## [1.2.0] - 2026-12-18
+
+### Added
 - `compose.prod.yaml` for production: hardened app container (`cap_drop: ALL` with only `NET_BIND_SERVICE`, `no-new-privileges`, port bound to `127.0.0.1`, trusted reverse proxy settings), worker services for the async transport and both schedules with volumes that keep the schedule state across deploys, and MariaDB. The Dockerfile has a `stage` target next to `prod`; both bake the compiled assets and the Composer dependencies into the image, and the vendor layer survives code changes. `symfonycasts/tailwind-bundle` is now a regular dependency because the `prod` image needs it to build the stylesheet. `docs/DEPLOYMENT.md` describes the stack, the stage image and the reverse proxy requirements (#239)
 
 ### Changed
@@ -24,9 +44,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - More tests for the login paths (password reset, Google, Microsoft Entra, LDAP against the OpenLDAP service of the dev stack and CI), the company holiday and holiday override screens, the employee API and the approval decisions; the PHPUnit run shows no notices any more. The app service of the dev stack gets the OpenLDAP admin bind (`LDAP_ADMIN_DN`, `LDAP_ADMIN_PASSWORD`, `LDAP_BASE_DN`) for these tests (#242)
 - Scheduler workers: both schedules keep their last run in the cache and hold a lock (new dependency `symfony/lock`, new env variable `LOCK_DSN`, default `flock`; login throttling does not use it). A job that fell due while no worker ran (restart, short outage) runs when the next worker starts, and two workers no longer run the same job twice. Workers on several hosts need a shared lock store and a shared `cache.app`. The deployment guide now recommends long-running systemd workers (with a restart after every deploy and an upgrade path from the timer units) instead of a worker started every minute (#236)
 
-### Deprecated
-- Nothing yet
-
 ### Removed
 - Example systemd `.timer` units for the scheduler workers; the example `.service` units now run permanently (#236)
 
@@ -40,9 +57,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Long-running workers (FrankenPHP worker mode): after the setup wizard has created the company, requests are no longer sent back to `/setup` until the worker restarts (#244)
 - No more deprecation notices from our own configuration and code in `lint:container` and `doctrine:schema:validate`: Doctrine mapping aliases and the controller resolver option removed, the approval workflow is injected via `#[Target]`, leave days are ordered with `SortDirection`, the Doctrine schema editor API is switched on, the logout routes come from `security.route_loader`, and the deprecated profiler option `collect_serializer_data` is gone. The remaining notice comes from nelmio/api-doc-bundle (#244)
 - Company profile: changing the company name is saved instead of failing with a server error. The setup wizard shows an error for a company name over 200 characters instead of failing the same way (#249)
-
-### Security
-- Nothing yet
 
 ## [1.1.1] - 2026-12-17
 
@@ -327,7 +341,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Base Symfony 7.4 skeleton with Twig, Tailwind CSS, and Stimulus/Turbo
 ---
 
-[Unreleased]: https://github.com/markus-michalski/leaveflow/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/markus-michalski/leaveflow/compare/v1.2.0...HEAD
 [0.18.0]: https://github.com/markus-michalski/leaveflow/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/markus-michalski/leaveflow/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/markus-michalski/leaveflow/compare/v0.16.0...v0.17.0
@@ -356,3 +370,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [1.0.3]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.0.3
 [1.1.0]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.1.0
 [1.1.1]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.1.1
+[1.2.0]: https://github.com/markus-michalski/leaveflow/releases/tag/v1.2.0
