@@ -29,6 +29,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
@@ -105,19 +106,34 @@ final class ApiEmployeeController extends AbstractController
     #[OA\Parameter(name: 'exitDate', in: 'query', required: false, schema: new OA\Schema(type: 'string', format: 'date', example: '2026-12-31'))]
     #[OA\Response(response: 204, description: 'Employee deactivated')]
     #[OA\Response(response: 404, description: 'Employee not found')]
+    #[OA\Response(response: 422, description: 'exitDate is not a valid YYYY-MM-DD date, or the exit date (default: today) lies before the join date')]
     public function deactivate(int $id, Request $request): JsonResponse
     {
         $employee = $this->requireEmployee($id);
 
-        $exitDate = null;
-        $rawDate = $request->query->get('exitDate');
-        if (null !== $rawDate) {
-            $exitDate = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) $rawDate) ?: null;
-        }
-
-        $this->service->deactivate($employee, $exitDate);
+        $this->service->deactivate($employee, $this->readExitDate($request));
 
         return $this->json(null, Response::HTTP_NO_CONTENT);
+    }
+
+    /**
+     * Null only when the parameter is absent; the service then uses today.
+     */
+    private function readExitDate(Request $request): ?\DateTimeImmutable
+    {
+        if (!$request->query->has('exitDate')) {
+            return null;
+        }
+
+        $raw = $request->query->all()['exitDate'];
+        $date = \is_string($raw) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $raw) : false;
+
+        // The comparison rejects dates that roll over, such as 30 February.
+        if (false === $date || $date->format('Y-m-d') !== $raw) {
+            throw new UnprocessableEntityHttpException('exitDate must be a valid date in the format YYYY-MM-DD.');
+        }
+
+        return $date;
     }
 
     private function requireCompany(): \App\Domain\Entity\Company

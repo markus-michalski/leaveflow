@@ -121,6 +121,11 @@ final class EmployeeApiService
     {
         $date = $exitDate ?? $this->clock->now();
 
+        // Same rule as Employee::assertLeftAfterJoined(), checked here to answer 422.
+        if ($date < $employee->getJoinedAt()) {
+            throw new UnprocessableEntityHttpException('Exit date (default: today) must not be earlier than the join date.');
+        }
+
         // EmployeeExitService does not flush (the caller owns the transaction).
         // Wrapping persists the exit date and the linked user's deactivation
         // together, mirroring create(); without this the API returned 204 but
